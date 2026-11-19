@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 import json
-import fcntl
+import portalocker
 import os
 import tempfile
 from contextlib import contextmanager
@@ -53,11 +53,12 @@ class JsonFilePreferenceStore(PreferenceStore):
     @contextmanager
     def _lock(self, buyer_id):
         with self._path(buyer_id).with_suffix(".lock").open("a") as stream:
-            fcntl.flock(stream, fcntl.LOCK_EX)
+            # 保留跨进程排他锁语义，同时支持 Windows 和 POSIX。
+            portalocker.lock(stream, portalocker.LOCK_EX)
             try:
                 yield
             finally:
-                fcntl.flock(stream, fcntl.LOCK_UN)
+                portalocker.unlock(stream)
 
     async def append(self, preference: BuyerPreference) -> None:
         with self._lock(preference.buyer_id):
