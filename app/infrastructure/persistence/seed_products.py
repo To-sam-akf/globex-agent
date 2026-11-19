@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 from app.domain.catalog.money import Money
@@ -37,6 +38,21 @@ _CATALOG_FIXTURE = (
     if _PACKAGED_CATALOG_FIXTURE.exists()
     else _DEVELOPMENT_CATALOG_FIXTURE
 )
+
+
+def catalog_fixture_path() -> Path:
+    """显式目录优先；独立发行复用中央包的同一份只读合成目录。"""
+    configured = os.getenv("GLOBEX_CATALOG_PATH", "").strip()
+    if configured:
+        path = Path(configured).expanduser()
+    elif _CATALOG_FIXTURE.is_file():
+        path = _CATALOG_FIXTURE
+    else:
+        from commerce.resources import resource_root
+        path = resource_root() / "data/catalog-v3.jsonl"
+    if not path.is_file():
+        raise RuntimeError(f"商品目录不存在：{path}；请安装随项目交付的 commerce-service，或设置 GLOBEX_CATALOG_PATH。")
+    return path
 
 
 def _sku(sku_id: str, spec: str, major: float, currency: str, stock: int) -> Sku:
@@ -436,12 +452,11 @@ def _product_from_record(record: dict, ownership: dict | None = None) -> Product
 
 def build_seed_products() -> list[Product]:
     """加载版本化评测商品集；缺失时明确失败，避免悄悄退回过小的旧种子。"""
-    if not _CATALOG_FIXTURE.exists():
-        raise RuntimeError(f"商品评测数据集不存在：{_CATALOG_FIXTURE}")
+    path = catalog_fixture_path()
     records = [
         json.loads(line)
-        for line in _CATALOG_FIXTURE.read_text(encoding="utf-8").splitlines()
+        for line in path.read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
-    ownership=load_catalog_ownership(_CATALOG_FIXTURE,records=records)
+    ownership=load_catalog_ownership(path,records=records)
     return [_product_from_record(record,ownership.get(record['product_id'])) for record in records]

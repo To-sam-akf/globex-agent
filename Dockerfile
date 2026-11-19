@@ -10,12 +10,8 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy
 # 先装依赖（利用层缓存），再拷源码
 COPY pyproject.toml uv.lock ./
 COPY packages ./packages
-# uv 的锁定 editable 路径从 /app 解析到这里；只复制公共包，不带运行库或凭据。
-COPY --from=commerce_src ["/pyproject.toml", "/公共工程/commerce-service/pyproject.toml"]
-COPY --from=commerce_src ["/src/commerce", "/公共工程/commerce-service/src/commerce"]
-COPY --from=commerce_src ["/commerce_service", "/公共工程/commerce-service/commerce_service"]
-COPY --from=knowledge_src ["/pyproject.toml", "/公共工程/knowledge-service/pyproject.toml"]
-COPY --from=knowledge_src ["/src/knowledge", "/公共工程/knowledge-service/src/knowledge"]
+# 公共服务使用仓库内锁定分发包，不依赖宿主机目录。
+COPY vendor ./vendor
 RUN uv sync --frozen --no-install-project --no-dev
 
 COPY app ./app
@@ -27,20 +23,14 @@ WORKDIR /app
 ENV PATH="/app/.venv/bin:$PATH" PYTHONUNBUFFERED=1
 
 COPY --from=builder /app/.venv /app/.venv
-# editable 安装在运行阶段仍指向相同绝对路径。
-COPY --from=commerce_src ["/pyproject.toml", "/公共工程/commerce-service/pyproject.toml"]
-COPY --from=commerce_src ["/src/commerce", "/公共工程/commerce-service/src/commerce"]
-COPY --from=commerce_src ["/commerce_service", "/公共工程/commerce-service/commerce_service"]
-COPY --from=knowledge_src ["/pyproject.toml", "/公共工程/knowledge-service/pyproject.toml"]
-COPY --from=knowledge_src ["/src/knowledge", "/公共工程/knowledge-service/src/knowledge"]
+# agent-core 使用仓库内 editable 包。
 COPY packages ./packages
 COPY app ./app
 # 模型目录模板在启动时读取，必须随运行镜像提供。
 COPY configs ./configs
 # 合成品类资料只在显式 CATEGORY_KNOWLEDGE_MODE=fixture 时加载。
 COPY knowledge ./knowledge
-# 版本化商品底座放在只读目录，不能放进会被命名卷遮蔽的 /app/data。
-COPY data/catalog-v3.jsonl ./catalog/catalog-v3.jsonl
+# 版本化商品底座由已安装的 commerce-service 包提供，不依赖宿主机 data 目录。
 
 # 运行时数据目录（会话/偏好；向量库走 QDRANT_URL 指向 qdrant 服务）
 RUN mkdir -p /app/data

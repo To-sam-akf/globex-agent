@@ -1,4 +1,4 @@
-# Globex 全栈编排：app + Qdrant + Redis + React 前端
+# Globex 宿主编排：app + Qdrant + Redis + React 前端，交易/知识服务使用外置地址
 #
 # 用法：
 #   cd globex-agent
@@ -70,9 +70,6 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
-      additional_contexts:
-        commerce_src: ../../../../../公共工程/commerce-service
-        knowledge_src: ../../../../../公共工程/knowledge-service
     ports:
       - "8000:8000"
     environment:
@@ -124,9 +121,6 @@ services:
     build:
       context: ..
       dockerfile: Dockerfile
-      additional_contexts:
-        commerce_src: ../../../../../公共工程/commerce-service
-        knowledge_src: ../../../../../公共工程/knowledge-service
     command: ["python", "-m", "app.worker"]
     environment:
       <<: *agent-options

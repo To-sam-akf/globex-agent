@@ -16,98 +16,56 @@
 
 ## 启动
 
-| 方式 | 适合谁 | 需要什么 |
+| 方式 | 适用场景 | 前置条件 |
 | --- | --- | --- |
-| 让 Codex 帮忙启动 | 第一次接触工程、环境不熟悉 | 在 Codex 中打开本工程，准备可用模型凭据 |
-| 本机共享服务栈 | 开发、调试、修改前端 | 完整课程仓库、Python 3.13、uv、Node.js 22、npm、模型凭据 |
-| Docker Compose | 验证 API、worker、Redis、Qdrant 与静态前端组合 | Docker、Compose v2、已部署的公共交易和知识服务、模型服务 |
+| 独立 clone 本机启动 | 首次体验、前后端开发 | Python 3.11–3.13、uv、Node.js 22、npm、模型凭据 |
+| 恢复完整课程工作区 | 使用已有中央库、模型缓存与共享索引 | 原课程目录、公共工程及已有运行数据 |
+| Docker Compose | 部署 API、worker、Redis、Qdrant 与静态前端 | Docker、Compose v2、已部署的公共交易和知识服务、模型凭据 |
 
 ### 让 Codex 等 AI 工具启动
 
-打开课程仓库中的 **`globex-agent` 目录**，同时检出下文所列公共工程，可直接输入：
+在 AI 工具中打开本仓库，可输入：
 
-> 按 README 检查环境和端口，安装缺失依赖，保留现有数据与 .env，启动前后端并验证健康检查和一次页面选购。告诉我访问地址；缺少凭据时只列字段，不打印密钥。
+> 按 README 安装依赖。全新 clone 使用 init --demo 初始化隔离演示环境；已有数据与 .env 不覆盖。检查配置和端口，启动前后端，分别验证健康检查与一次选购。缺少模型凭据时列出需要填写的字段，不打印密钥。
 
-### 本机启动：恢复已有工作区并开发
+### 独立 clone：首次启动
 
-以下命令在 `globex-agent` 根目录执行，推荐 Python 3.13、Node.js 22。LLM 服务须支持 OpenAI 兼容协议、工具调用和流式输出。**使用 `scripts/dev.py` 启动公共依赖链，不能只启动 Globex uvicorn**。
+以下命令在 `globex-agent` 根目录执行，适用于 macOS、Linux 和 Windows PowerShell。LLM 须支持 OpenAI 兼容的工具调用与流式输出；embedding 须支持 `/v1/embeddings`。
 
-`pyproject.toml` 与 `uv.lock` 使用相对路径依赖，需保留完整布局：
+公共 Commerce、Knowledge 的版本化 wheel 已包含在 [vendor/wheels](vendor/wheels)，安装不再依赖仓库外的中文目录。公共工程仍是唯一源码维护位置，分发包由同步脚本生成；买卖两端继续通过同一个 Commerce 服务读写订单。
 
-```text
-ai-agents-from-zero/
-├── 公共工程/
-│   ├── commerce-service/       # 统一商品、交易和库存服务
-│   └── knowledge-service/      # 两端共用的品类知识服务
-└── 项目实战-电商搜索/线上版本/项目工程/globex-agent/
-```
-
-**1. 首次准备或公共包更新后，安装各工程依赖**。
+**1. 安装依赖并初始化演示数据**。
 
 ```bash
-python3 --version
-uv --version
-node --version
-npm --version
-export PYTHONUTF8=1
-# macOS 的中文 editable 路径需要 UTF-8 locale；Linux 可用 C.UTF-8。
-export LC_ALL=en_US.UTF-8
-uv sync --frozen --python 3.13 --extra retrieval
-uv sync --directory ../../../../公共工程/commerce-service --python 3.13 --extra server --group dev
-uv sync --directory ../../../../公共工程/knowledge-service --python 3.13 --extra test
+uv sync --frozen --extra local
 npm --prefix frontend ci
+uv run --frozen --extra local python scripts/dev.py init --demo
 ```
 
-`uv sync` 必须保留 `--extra retrieval`，否则会移除 `fastembed` 等本机检索依赖。日常启动不自动同步依赖；工程移动后应重建虚拟环境。
+`init --demo` 在 `runtime/local/` 创建中央库 `commerce.sqlite3`、宿主目录 `globex/` 和含随机服务令牌的私有 `config.json`，并导入小型合成商品目录，**不创建订单，不迁移或覆盖已有业务库**。示例价格、库存、店铺及 mock 支付/退款只用于本机体验；重复初始化保留已有数据。没有 `.env` 时创建模板，已有文件不改动。不带 `--demo` 时创建空商品库，不会构建完整参考目录的向量。
 
-**2. 配置模型并检查已有数据**。已有 `.env` 时直接编辑，不覆盖。
-
-```bash
-# 仅首次创建；存在时保持原文件
-if [ ! -f .env ]; then cp .env.example .env; fi
-```
-
-在 `.env` 填写可用网关、密钥与模型；换供应商时同步修改模型 ID：
+**2. 在根目录 `.env` 填写模型配置**。
 
 ```dotenv
 LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 LLM_API_KEY=
 LLM_MODEL=qwen3-max
-LLM_FALLBACK_MODEL=qwen-plus
+EMBEDDING_MODEL=text-embedding-v4
+EMBEDDING_DIM=1024
 ```
 
-`LLM_API_KEY` 必须非空且有效。本机入口注入 [共享检索配置](configs/retrieval.shared.env)，使用本地 embedding/reranker；LLM 仍读取环境与 `.env`。远程检索部署需自行注入地址，不使用本机整栈入口。
+填写真实密钥并确认模型已开通。更换供应商时同步修改地址、模型 ID 和向量维度；embedding 可单独设置 `EMBEDDING_BASE_URL`、`EMBEDDING_API_KEY`。首次启动会为演示商品调用 embedding，之后复用索引；模型调用可能计费。**未配置有效模型密钥时，AI 选购不可用**。
 
-已有工作区保留中央 `runtime/commerce.sqlite3`、知识服务数据及 Globex `data/`、`.cache/`，直接进入下一步，**不要重跑迁移、删库或重建向量**。
+首次体验默认使用远程 embedding、本地 Qdrant，不要求下载本机 ONNX 模型或准备 18081/18082 服务。默认关闭重排；Knowledge 启动为空库、未配置模型时采用 `lexical_only`，不会把示例当作已发布的知识。完整知识检索需另外导入、审核并发布资料。
 
-全新检出需另行 [迁移中央库](../../../../公共工程/commerce-service/README.md#本地启动与迁移)，准备 `.cache/multilingual-models`、`.cache/retrieval-models`、`data/product-vectors-multilingual/qdrant`，并向知识服务导入、发布资料。本节不提供空环境初始化；`check` 会列出缺项。启动器不主动下载模型、播种订单或重建索引，但 FastEmbed 在缓存不完整时仍可能下载。
-
-本机公共服务使用 SQLite 和本地 Qdrant，无需额外部署 MySQL、Redis、Docker 或 Langfuse。凭据只写后端环境或私有 `.env`，不放进示例文件或 `VITE_*`。
-
-**3. 检查并启动后端依赖链**。
+**3. 检查并启动后端**。
 
 ```bash
-python3 scripts/dev.py check
-python3 scripts/dev.py start
-python3 scripts/dev.py status
+uv run --frozen --extra local python scripts/dev.py check
+uv run --frozen --extra local python scripts/dev.py start
 ```
 
-启动顺序：模型（18081）→ 商品检索（18082）→ 知识（8004）→ Commerce（8003）→ Globex（8000），就绪后返回。已登记且身份、健康检查匹配的服务会复用；未知端口占用会阻断。此入口不启动 Vio。
-
-启动器从公共工程私有配置注入买家令牌，缺配置时生成，不覆盖 Globex `.env`。日志为 `../../../../公共工程/commerce-service/runtime/{服务名}.log`，同目录 `local-services.json` 保存进程记录。`check` 只读，不创建配置或数据。
-
-修改后端后单独重启 Globex：
-
-```bash
-python3 scripts/dev.py stop
-python3 scripts/dev.py start
-```
-
-`stop` 保留共享服务；再启动恢复上次 Prompt pin。切换已登记版本用 `--globex-prompt-pin <版本号>`，契约失配按 [Prompt 候选说明](../../../../公共工程/commerce-service/README.md#本地启动与迁移) 处理，不改写旧会话。本地 Qdrant 目录不可由多个进程共用。
-
-自动化默认随后端运行（`AUTOMATION_WORKER_MODE=embedded`），关闭浏览器不影响调度，停机或休眠会暂停。设为 `off` 停用调度并保留历史。
-
-独立部署设为 `external`，配置 `QDRANT_URL`，共享会话、事件、模型和 Skill 数据，再运行 `uv run python -m app.automation_worker`；它与 Redis 队列 worker 是不同入口。
+`check` 列出依赖、数据和配置缺项，不输出令牌。`start` 在前台运行 Commerce（8003）、Knowledge（8004）和 Globex（8000），按依赖顺序检查就绪。保持终端打开，按 `Ctrl+C` 只停止本次启动的进程；数据保留。已有进程占用端口时先核对归属，不自动杀进程。
 
 **4. 另开终端启动前端**。
 
@@ -115,28 +73,50 @@ python3 scripts/dev.py start
 npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-访问 [http://127.0.0.1:5173](http://127.0.0.1:5173)。`--strictPort` 禁止自动换端口；前端将 `/commerce`、`/health` 同源代理到 8000，通常无需配置 CORS 或 `VITE_API_BASE`。
+访问 [http://127.0.0.1:5173](http://127.0.0.1:5173)。前端将 `/commerce`、`/health` 代理到 8000，通常无需配置 CORS 或 `VITE_API_BASE`。默认演示用户为 **`pao-coder`**，无需登录。
 
-已有页面使用 5174 时可保留原端口。默认演示用户为 **`pao-coder`**，无需登录；连接同一后端和数据库即可恢复其历史。
-
-**5. 验证服务和页面**。
+检查服务状态：
 
 ```bash
-curl --fail http://127.0.0.1:8000/health
-curl --fail http://127.0.0.1:8003/v1/health
-curl --fail http://127.0.0.1:8004/health
+uv run --frozen --extra local python scripts/dev.py status
 ```
 
-健康接口应返回 `status: ok`。再发送“预算 300 元以内，找一个寄到中国的轻便背包”，检查流式回答、商品卡和运行记录；健康检查不代替模型效果验收。[API 文档](http://127.0.0.1:8000/docs)。
+也可访问 [Globex 健康检查](http://127.0.0.1:8000/health)、[Commerce 健康检查](http://127.0.0.1:8003/v1/health)、[Knowledge 健康检查](http://127.0.0.1:8004/health) 和 [API 文档](http://127.0.0.1:8000/docs)。再发送“预算 300 元以内，找一个寄到中国的轻便背包”，检查流式回答与商品卡；**健康检查通过不代表模型或交易链路已验收**。
 
-生产构建预览：
+前端生产构建预览：
 
 ```bash
 npm --prefix frontend run build
 npm --prefix frontend run preview -- --host 127.0.0.1 --port 5174 --strictPort
 ```
 
-确认 5174 空闲；Preview 使用 `dist/`，源码修改后需重新构建。
+Preview 使用 `dist/`，源码修改后需重新构建。
+
+### 恢复已有课程工作区
+
+已有中央库、共享模型和索引的工作区继续使用原目录与数据，**不要运行演示初始化或重做迁移**。入口显式加 `--workspace`：
+
+```bash
+uv run --frozen --extra retrieval python scripts/dev.py --workspace check
+uv run --frozen --extra retrieval python scripts/dev.py --workspace start
+uv run --frozen --extra retrieval python scripts/dev.py --workspace status
+uv run --frozen --extra retrieval python scripts/dev.py --workspace stop
+```
+
+此模式需要课程仓库中的 `公共工程/commerce-service`、`公共工程/knowledge-service` 及各自虚拟环境，沿用公共启动器和 [共享检索配置](configs/retrieval.shared.env)；若使用新的 `.env.example`，共享重排须设置 `RERANKER_MODE=http`。启动模型（18081）、商品检索（18082）、Knowledge（8004）、Commerce（8003）及 Globex（8000）；`stop` 只停止 Globex，保留其它共享服务。独立 clone 无需选择此模式。
+
+原 Prompt pin、会话、中央库、模型缓存和向量目录均保留。切换已登记 Prompt 可在 `start` 时传 `--globex-prompt-pin <版本号>`；不要复制其它工作区的 pin 或删除版本库绕过合同校验。本地 Qdrant 目录不能由多个进程同时占用。
+
+连接已部署的公共服务时，在后端环境配置 `COMMERCE_SERVICE_URL/COMMERCE_BUYER_TOKEN`、`KNOWLEDGE_SERVICE_URL/KNOWLEDGE_BUYER_TOKEN`，无需演示初始化，执行：
+
+```bash
+uv run --frozen --extra local python scripts/dev.py --external check
+uv run --frozen --extra local python scripts/dev.py --external start
+```
+
+此模式只启动 Globex，使用配置指定的公共服务和数据目录；不要把本机演示库当作生产中央库。凭据不放入 `VITE_*`。
+
+自动化默认随后端运行（`AUTOMATION_WORKER_MODE=embedded`）；停机、休眠时暂停。`off` 停用调度并保留历史。独立 worker 部署设为 `external`，配置服务端 `QDRANT_URL` 并共享宿主数据，再运行 `uv run python -m app.automation_worker`；它与 Redis 队列 worker 是不同入口。
 
 ## 页面能做什么
 
@@ -241,12 +221,12 @@ Token 默认由 AgentScope SDK 估算并按同模型、同网关保守校准。�
 
 ## 数据保存在哪里
 
-默认 `DATA_DIR` 为工程 `data/`；自定义目录建议用绝对路径。默认 SQLite 模式下：
+代码默认 `DATA_DIR` 为工程 `data/`；独立演示启动器将其隔离在 `runtime/local/globex/`。下表中的 `data/` 均指实际 `DATA_DIR`，自定义目录建议用绝对路径。
 
 | 数据 | 位置 / 归属 |
 | --- | --- |
 | Agent 会话、对话流水与旧偏好迁移来源 | `data/globex.db`，按买家/会话隔离 |
-| 商品、交易确认、订单、库存、支付与售后 | 公共 Commerce 权威库；本机为 `commerce-service/runtime/commerce.sqlite3` |
+| 商品、交易确认、订单、库存、支付与售后 | 公共 Commerce 权威库；独立演示为 `runtime/local/commerce.sqlite3`，完整课程工作区沿用 `commerce-service/runtime/commerce.sqlite3` |
 | AG-UI run、消息、状态、重放事件及自动化定义、执行、重试与审计 | `data/ag_ui_runs.db`；按买家隔离，自动化执行预约在同库事务校验 |
 | 长期偏好、向量、版本、来源、审计与迁移标记 | `data/buyer_memory.db`；旧偏好首次访问时提炼迁移 |
 | 买家个人 Skill 与不可变修订 | `data/buyer_skills.db` |
@@ -304,7 +284,7 @@ Langfuse 配置后应发送一次页面请求，并在对应项目核对 Trace�
 
 ## Docker Compose 启动
 
-使用支持 `additional_contexts` 的 Compose 与 BuildKit，同时检出两个公共工程。`commerce_src`、`knowledge_src` 仅复制公共源码，不带 `.env`、数据库或 runtime。
+镜像直接安装仓库内的公共 wheel，无需额外检出公共工程或传入 BuildKit 源码上下文。此 Compose 部署 Globex，不负责首次创建公共业务服务。
 
 先部署买卖两端共用的 Commerce 与 Knowledge，再设置 `COMMERCE_SERVICE_URL/COMMERCE_BUYER_TOKEN`、`KNOWLEDGE_SERVICE_URL/KNOWLEDGE_BUYER_TOKEN`。Commerce 配置缺失时 Compose 拒绝启动；令牌只注入后端。
 
@@ -322,10 +302,7 @@ docker compose --env-file .env -f docker/docker-compose.yaml logs --tail 100 app
 仅构建后端镜像：
 
 ```bash
-commerce_src_dir="$(cd ../../../../公共工程/commerce-service && pwd)"
-knowledge_src_dir="$(cd ../../../../公共工程/knowledge-service && pwd)"
-docker buildx build --build-context "commerce_src=$commerce_src_dir" \
-  --build-context "knowledge_src=$knowledge_src_dir" --load -t globex-agent:local .
+docker buildx build --load -t globex-agent:local .
 ```
 
 访问 [http://127.0.0.1:5173](http://127.0.0.1:5173)。组合包含 API、worker、Qdrant、Redis、Nginx 前端，代理关闭 SSE 缓冲；`config --quiet` 验证配置而不打印密钥。
@@ -376,9 +353,10 @@ make eval-harness-release HARNESS_RUN_DIR=eval/verification/NEW_HARNESS_RELEASE
 
 | 现象 | 优先检查 |
 | --- | --- |
-| `COMMERCE_CONFIG_INVALID` 或中央/知识服务连不上 | 使用 `python3 scripts/dev.py check` 和 `start`；直接 uvicorn 必须自行注入公共服务地址及买家令牌 |
-| 找不到 `../../../../公共工程/...` | 当前源码依赖完整课程仓库布局，需同时检出 commerce-service 和 knowledge-service，不能只复制 Globex |
-| `No module named fastembed` | 在 Globex 执行 `uv sync --frozen --extra retrieval`；不带 extra 的 sync 会移除本机模型依赖 |
+| `COMMERCE_CONFIG_INVALID` 或中央/知识服务连不上 | 首次 clone 先 `init --demo`，再用 `check`、`start`；直接 uvicorn 必须自行注入公共服务地址及买家令牌 |
+| `No module named commerce` / `knowledge`，或仍寻找仓库外公共目录 | 更新到包含 `vendor/wheels` 的版本，执行 `uv sync --frozen --extra local`；使用本项目虚拟环境，不要直接调用系统 Uvicorn |
+| 缺少 `data/catalog-v3.jsonl` | 商品完整目录随 Commerce 包交付；更新依赖后执行 `init --demo` 创建本机演示子集，不需要索取旧数据库 |
+| `No module named fastembed` | 仅完整课程共享检索模式需要 `uv sync --frozen --extra retrieval`；独立演示不依赖本机 FastEmbed |
 | 中文路径触发 `UnicodeDecodeError` / `.pth` 错误 | 使用新启动入口；手动运行 Python 时在 macOS 设置 `LC_ALL=en_US.UTF-8 PYTHONUTF8=1` |
 | 缺少 `LLM_API_KEY` / 401 / 403 | 根目录 `.env`、环境变量覆盖、模型访问权限；不要输出完整密钥 |
 | 429 或等待很久 | 网关配额、并发上限、请求间隔、备用模型权限；检查实际降级事件 |
@@ -457,8 +435,9 @@ app/worker.py        Redis 意图消费者
 frontend/            React 页面、AG-UI 客户端与前端测试
 configs/models.yaml  当前模型迁移模板、窗口档位与计数默认配置
 knowledge/           隔离 fixture 品类知识及来源清单
-data/catalog-v3.jsonl 当前多语言样例目录；v1/v2 保留为历史评测底座
-其它 data 内容       会话、偏好等宿主运行数据；交易归公共 Commerce
+vendor/wheels/       由公共工程构建的版本化分发包，含完整合成商品目录
+runtime/local/       独立演示的配置、中央库、商品子集与宿主数据
+data/                其它部署的宿主数据；交易归公共 Commerce
 scripts/             统一启动、冒烟、评测、版本管理、身份 token 等 CLI
 tests/、eval/        后端回归、冻结用例与验收证据
 docker/              Globex Compose 部署，不含公共业务服务
