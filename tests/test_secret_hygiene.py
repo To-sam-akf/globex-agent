@@ -103,6 +103,28 @@ def test_environment_references_and_source_checksums_are_allowed(repo):
     assert scan(repo)["passed"]
 
 
+@pytest.mark.parametrize("filename,login,host", [
+    ("test_central_commerce.py", "secret:password", "commerce.test"),
+    ("test_speech_routes.py", "user:pass", "127.0.0.1:18086"),
+])
+def test_rejected_url_fixture_exception_requires_exact_file_and_value(repo, filename, login, host):
+    fixture = repo / "tests" / filename
+    fixture.parent.mkdir(exist_ok=True)
+    url = f"http://{login}@{host}"
+    fixture.write_text(url)
+    assert scan(repo)["passed"]
+
+    # 相同虚构地址出现在业务代码中仍应拦截，不能豁免整个地址或测试目录。
+    production = repo / "app.py"
+    production.write_text(url)
+    assert any(row["file"] == "app.py" and row["rule"] == "globex-url-password"
+               for row in scan(repo)["findings"])
+    production.unlink()
+
+    fixture.write_text(f"http://user:{secrets.token_urlsafe(24)}@{host}")
+    assert any(row["rule"] == "globex-url-password" for row in scan(repo)["findings"])
+
+
 def test_staged_blob_is_scanned_even_if_worktree_was_cleaned(repo):
     secret = secrets.token_urlsafe(24)
     config = repo / "application.yaml"

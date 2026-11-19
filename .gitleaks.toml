@@ -40,6 +40,20 @@ description = "仅放行拒绝非法 URL 的已核实的确定性测试输入"
 regexTarget = "match"
 regexes = ['''^https://(?:user:pass@example\.(?:test|com)|user:password@example\.test|u:secret@host)$''']
 
+[[rules.allowlists]]
+description = "中央客户端拒绝 URL 内凭据的固定测试样例，仅限该测试文件"
+condition = "AND"
+paths = ['''(?:^|/)tests/test_central_commerce\.py$''']
+regexTarget = "match"
+regexes = ['''^http://secret:password@commerce\.test$''']
+
+[[rules.allowlists]]
+description = "语音服务拒绝 URL 内凭据的固定测试样例，仅限该测试文件"
+condition = "AND"
+paths = ['''(?:^|/)tests/test_speech_routes\.py$''']
+regexTarget = "match"
+regexes = ['''^http://user:pass@127\.0\.0\.1$''']
+
 [[rules]]
 id = "globex-secret-default"
 description = "环境变量占位表达式不能携带默认口令"

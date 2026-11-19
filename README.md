@@ -1,147 +1,173 @@
 # Globex · 跨境电商选购 Agent
 
-基于 **AgentScope 2.x + FastAPI + AG-UI + React** 的电商 Agent 工程。买家用自然语言描述需求，Agent 调用商品检索、品类知识和交易工具，页面实时渲染回答、商品卡和确认单；个人 Skill 与长期偏好可以直接在页面编写和保存。
+基于 **AgentScope 2.x + FastAPI + AG-UI + React** 的电商 Agent 工程，支持自然语言选购、商品检索、品类知识、交易确认，以及个人 Skill 和长期偏好管理。
 
-这是带持久化、运行恢复、观测和评测机制的课程实战工程。商品来自版本化样例目录，订单是本地业务账本，尚未接入真实电商供给、支付或物流。正式质量与收益验收仍有未通过项；启动成功或单测通过不能替代效果验收。下文依次介绍启动、页面能力、技术架构、数据保存及验证方式。
+买家端 Globex 与商家端 Vio 共用 Commerce 中心的商品、订单、库存、支付和售后数据。当前使用教学商品目录与 mock 支付/退款，未接入真实电商供给、支付或物流。工程具备持久化、运行恢复、观测和评测机制，正式质量与收益仍待验收。
 
-可选的以图搜索已接入对话：上传、粘贴或拖入商品参考图，由本地 EmbeddingGemma 2 编码，在独立 Qdrant 图片集合召回，并核对商品价、库存、配送及材质条件。最多每轮 3 张静态图片，支持仅图片发送、后续文字限定条件、刷新恢复与删除。当前自带的是示意素材，不能用于证明实物同款；正式图库需导入有授权并准确绑定商品的照片。[启动、素材导入与回滚说明](configs/multimodal-setup.md)。
+可选能力：
 
-可选的语音输入使用自部署 Paraformer 中文在线识别。点击发送按钮左侧的麦克风，实时查看转写，完成后填入草稿并由用户编辑、发送；取消、切换会话或手动编辑时保护原草稿。模型运行在独立进程，默认关闭，不调用付费语音 API。[模型安装与启动说明](configs/speech-setup.md)。
+- **以图搜索**：每轮最多上传、粘贴或拖入 3 张静态图片，支持仅图片发送、文字追加条件、恢复和删除。本地 EmbeddingGemma 2 + 独立 Qdrant 图片集合召回后，核对价格、库存、配送和材质。自带示意图不能证明实物同款，正式图库需使用有授权且准确绑定商品的照片。[配置与素材说明](configs/multimodal-setup.md)。
+- **语音输入**：独立部署的 Paraformer 中文在线识别，默认关闭，无付费语音 API。转写填入草稿，由用户编辑发送；取消、切换会话和手动编辑不覆盖原草稿。[安装与启动](configs/speech-setup.md)。
 
 ![Globex App 七页两排总览：首页、商品会话、收藏、订单、长期偏好、扩展和自动化](assets/readme/globex-app-overview.png)
 
 <img width="900" height="539" alt="image" src="https://github.com/user-attachments/assets/7851f1f8-7ea2-47fa-a614-eac015112060" />
 
 
-## 先选一种启动方式
+## 启动
 
 | 方式 | 适合谁 | 需要什么 |
 | --- | --- | --- |
 | 让 Codex 帮忙启动 | 第一次接触工程、环境不熟悉 | 在 Codex 中打开本工程，准备可用模型凭据 |
-| 本机双终端 | 开发、调试、修改前端 | Python 3.11–3.13、uv、Node.js 22、npm、模型服务 |
-| Docker Compose | 验证 API、worker、Redis、Qdrant 与静态前端组合 | Docker Engine/Desktop、Compose v2、模型服务 |
+| 本机共享服务栈 | 开发、调试、修改前端 | 完整课程仓库、Python 3.13、uv、Node.js 22、npm、模型凭据 |
+| Docker Compose | 验证 API、worker、Redis、Qdrant 与静态前端组合 | Docker、Compose v2、已部署的公共交易和知识服务、模型服务 |
 
-### 让 Codex/其它 AI 工具 帮忙跑起来
+### 让 Codex 等 AI 工具启动
 
-在 Codex 中打开 **`globex-agent` 目录**（包含本 README、`pyproject.toml`、`frontend/`），可以直接说：
+打开课程仓库中的 **`globex-agent` 目录**，同时检出下文所列公共工程，可直接输入：
 
-> 帮我把这个项目跑起来。先读 README 和现有配置，检查前置环境与端口；保留现有数据和 .env，不要覆盖。安装缺失依赖，启动前后端，验证健康检查和一次真实页面选购，最后告诉我访问地址。缺少模型凭据时告诉我需要配置哪些字段，不要打印密钥。
+> 按 README 检查环境和端口，安装缺失依赖，保留现有数据与 .env，启动前后端并验证健康检查和一次页面选购。告诉我访问地址；缺少凭据时只列字段，不打印密钥。
 
-遇到问题可以继续追问，例如“页面一直转圈，请检查后端和模型日志”“刷新后看不到之前的记录，请核对买家身份和服务端数据”“解释这次请求经过了哪些 Agent 和工具”。提供错误信息即可；密钥填写在本机 `.env` 中，不需要贴到对话里。
+### 本机启动：恢复已有工作区并开发
 
-### 本机启动：推荐开发路径
+以下命令在 `globex-agent` 根目录执行，推荐 Python 3.13、Node.js 22。LLM 服务须支持 OpenAI 兼容协议、工具调用和流式输出。**使用 `scripts/dev.py` 启动公共依赖链，不能只启动 Globex uvicorn**。
 
-以下命令均从 `globex-agent` 根目录执行。Python 版本范围由 `pyproject.toml` 约束；Node.js 22 与前端 Docker 构建保持一致。模型服务须支持 OpenAI 兼容协议、工具调用和流式输出，且当前账户能访问所选模型。
+`pyproject.toml` 与 `uv.lock` 使用相对路径依赖，需保留完整布局：
 
-**1. 检查环境、安装依赖。**
+```text
+ai-agents-from-zero/
+├── 公共工程/
+│   ├── commerce-service/       # 统一商品、交易和库存服务
+│   └── knowledge-service/      # 两端共用的品类知识服务
+└── 项目实战-电商搜索/线上版本/项目工程/globex-agent/
+```
+
+**1. 首次准备或公共包更新后，安装各工程依赖**。
 
 ```bash
 python3 --version
 uv --version
 node --version
 npm --version
-uv sync --frozen
+export PYTHONUTF8=1
+# macOS 的中文 editable 路径需要 UTF-8 locale；Linux 可用 C.UTF-8。
+export LC_ALL=en_US.UTF-8
+uv sync --frozen --python 3.13 --extra retrieval
+uv sync --directory ../../../../公共工程/commerce-service --python 3.13 --extra server --group dev
+uv sync --directory ../../../../公共工程/knowledge-service --python 3.13 --extra test
 npm --prefix frontend ci
 ```
 
-机器缺少 uv、Python 或 Node.js 时，可让 Codex 按当前系统补齐。工程复制或移动后不要继续依赖旧虚拟环境的绝对路径；重新同步依赖，并优先使用下文的 `python -m` 入口。
+`uv sync` 必须保留 `--extra retrieval`，否则会移除 `fastembed` 等本机检索依赖。日常启动不自动同步依赖；工程移动后应重建虚拟环境。
 
-**2. 配置模型。已有 `.env` 时直接编辑，不覆盖。**
+**2. 配置模型并检查已有数据**。已有 `.env` 时直接编辑，不覆盖。
 
 ```bash
 # 仅首次创建；存在时保持原文件
 if [ ! -f .env ]; then cp .env.example .env; fi
 ```
 
-在 `.env` 中填写以下字段。示例模型名对应默认网关，换供应商时也要换成该账户实际可用的模型。
+在 `.env` 填写可用网关、密钥与模型；换供应商时同步修改模型 ID：
 
 ```dotenv
 LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
 LLM_API_KEY=
 LLM_MODEL=qwen3-max
 LLM_FALLBACK_MODEL=qwen-plus
-EMBEDDING_MODEL=text-embedding-v4
 ```
 
-只有 `LLM_API_KEY` 非空才允许启动；占位字符串不能用于真实对话。Embedding 默认复用 LLM 的网关和密钥，网关不支持 embedding 时需单独配置 `EMBEDDING_BASE_URL`、`EMBEDDING_API_KEY`。环境变量优先于根目录 `.env`。首次启动会加载商品目录、初始化持久库，并尝试建立商品和知识向量索引，可能需要一段时间和 embedding 调用费用。
+`LLM_API_KEY` 必须非空且有效。本机入口注入 [共享检索配置](configs/retrieval.shared.env)，使用本地 embedding/reranker；LLM 仍读取环境与 `.env`。远程检索部署需自行注入地址，不使用本机整栈入口。
 
-凭据统一由后端环境变量提供：`LLM_API_KEY`、`EMBEDDING_API_KEY`、`RERANKER_API_KEY`、`TAVILY_API_KEY`、`LANGFUSE_SECRET_KEY`、`IDENTITY_HMAC_SECRET`、`MODEL_MASTER_KEY`。数据库和 Redis 的认证连接串分别通过 `DATABASE_URL`（兼容 `MYSQL_URL`）和 `REDIS_URL` 注入。生产环境使用部署平台的 Secret；本机可填写被忽略的 `.env`，不要复制回示例文件，也不要放进会打包给浏览器的 `VITE_*`。`.gitignore` 无法清除已提交的内容，也无法阻止强制添加。
+已有工作区保留中央 `runtime/commerce.sqlite3`、知识服务数据及 Globex `data/`、`.cache/`，直接进入下一步，**不要重跑迁移、删库或重建向量**。
 
-提交前运行 `make check-secrets`（需安装 Gitleaks 8.30.1 或兼容版本，macOS 可执行 `brew install gitleaks`），检查可提交源码、配置、日志及源码压缩包；结果只输出文件位置，不显示凭据。独立 Globex 仓库可安装 `pre-commit` 后运行 `pre-commit install`，暂存检查读取 Git 索引；本工程嵌在课程大仓库时，不要覆盖大仓库已有钩子。GitHub 的 `Secret check` 工作流执行同一检查。扫描不能替代凭据轮换：已经推送过的真实口令应先撤销或更换，再处理历史记录。
+全新检出需另行 [迁移中央库](../../../../公共工程/commerce-service/README.md#本地启动与迁移)，准备 `.cache/multilingual-models`、`.cache/retrieval-models`、`data/product-vectors-multilingual/qdrant`，并向知识服务导入、发布资料。本节不提供空环境初始化；`check` 会列出缺项。启动器不主动下载模型、播种订单或重建索引，但 FastEmbed 在缓存不完整时仍可能下载。
 
-需要供应商公开的 Think 输出时，可设置 `LLM_ENABLE_THINKING=1`（或 `true`）并重启后端；`0`／`false` 明确关闭，未设置或留空则不发送参数，保持原行为。此配置导入“当前网关”模型档案；页面只展示档案已声明的思考选项。兼容迁移的主模型和回退模型都继承该声明，因此两者须支持 `enable_thinking`；不支持时应配置兼容模型或留空 `LLM_FALLBACK_MODEL`。自定义连接按自身声明与校验结果使用思考开关或强度，不能按模型名称猜测。Think 可能增加耗时和用量；未返回 `reasoning_content`／`reasoning` 时，页面不会生成思考内容。Compose 已向 `app`／`worker` 透传这些配置；环境改动后需重新创建相应容器，已有会话仍按冻结版本执行，可在模型列表重新选择新版本。
+本机公共服务使用 SQLite 和本地 Qdrant，无需额外部署 MySQL、Redis、Docker 或 Langfuse。凭据只写后端环境或私有 `.env`，不放进示例文件或 `VITE_*`。
 
-最小本机模式使用 SQLite 和本地 Qdrant，无需 MySQL、Redis、Docker 或 Langfuse。首次体验建议不配置 `REDIS_URL`、`QDRANT_URL`；已有配置不要为了启动随意清空，应先确认原有数据与依赖。
-
-**3. 终端一启动后端。**
+**3. 检查并启动后端依赖链**。
 
 ```bash
-uv run python -m uvicorn app.presentation.server:app --host 127.0.0.1 --port 8000 --workers 1
+python3 scripts/dev.py check
+python3 scripts/dev.py start
+python3 scripts/dev.py status
 ```
 
-本地 Qdrant 对数据目录持有进程锁，先保持单进程，不要同时启动第二个后端或 worker 共用该向量目录。修改后端代码后重启此进程；`Ctrl+C` 可停止。
+启动顺序：模型（18081）→ 商品检索（18082）→ 知识（8004）→ Commerce（8003）→ Globex（8000），就绪后返回。已登记且身份、健康检查匹配的服务会复用；未知端口占用会阻断。此入口不启动 Vio。
 
-自动化默认随这个后端启动（`AUTOMATION_WORKER_MODE=embedded`），不需要另开定时进程。关闭浏览器不影响调度；后端停机或电脑休眠会暂停执行。设置 `off` 可停用调度，已保存的任务和历史仍保留。
+启动器从公共工程私有配置注入买家令牌，缺配置时生成，不覆盖 Globex `.env`。日志为 `../../../../公共工程/commerce-service/runtime/{服务名}.log`，同目录 `local-services.json` 保存进程记录。`check` 只读，不创建配置或数据。
 
-使用 Qdrant 服务端、需要分开部署时，将 Web 后端设为 `AUTOMATION_WORKER_MODE=external`，再用同一份配置和持久数据目录运行 `uv run python -m app.automation_worker`。独立 Worker 必须配置 `QDRANT_URL`，并共享会话、事件、模型及 Skill 数据。已有 Redis 队列 Worker 与自动化 Worker 是不同入口。
+修改后端后单独重启 Globex：
 
-**4. 终端二启动前端。**
+```bash
+python3 scripts/dev.py stop
+python3 scripts/dev.py start
+```
+
+`stop` 保留共享服务；再启动恢复上次 Prompt pin。切换已登记版本用 `--globex-prompt-pin <版本号>`，契约失配按 [Prompt 候选说明](../../../../公共工程/commerce-service/README.md#本地启动与迁移) 处理，不改写旧会话。本地 Qdrant 目录不可由多个进程共用。
+
+自动化默认随后端运行（`AUTOMATION_WORKER_MODE=embedded`），关闭浏览器不影响调度，停机或休眠会暂停。设为 `off` 停用调度并保留历史。
+
+独立部署设为 `external`，配置 `QDRANT_URL`，共享会话、事件、模型和 Skill 数据，再运行 `uv run python -m app.automation_worker`；它与 Redis 队列 worker 是不同入口。
+
+**4. 另开终端启动前端**。
 
 ```bash
 npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort
 ```
 
-打开 [http://127.0.0.1:5173](http://127.0.0.1:5173)。`--strictPort` 避免端口占用时自动换端口而不知情。前端同源代理 `/commerce` 和 `/health` 到 `http://127.0.0.1:8000`，通常不用配置 CORS 或 `VITE_API_BASE`。
+访问 [http://127.0.0.1:5173](http://127.0.0.1:5173)。`--strictPort` 禁止自动换端口；前端将 `/commerce`、`/health` 同源代理到 8000，通常无需配置 CORS 或 `VITE_API_BASE`。
 
-已有本机页面若在 **5174**，继续使用原地址即可；5173 是项目默认端口。需要使用 5174 时，将命令中的端口改为 5174。默认用户固定为 **`pao-coder`**，不需要登录。只要前端连接同一后端数据库，刷新、换端口或没有浏览器缓存，都会按该用户查询历史和使用数据。
+已有页面使用 5174 时可保留原端口。默认演示用户为 **`pao-coder`**，无需登录；连接同一后端和数据库即可恢复其历史。
 
-**5. 验证确实跑通。**
+**5. 验证服务和页面**。
 
 ```bash
 curl --fail http://127.0.0.1:8000/health
+curl --fail http://127.0.0.1:8003/v1/health
+curl --fail http://127.0.0.1:8004/health
 ```
 
-健康接口应返回 `status: ok`，数据库与启用的 Redis 不应报错；该检查不保证模型、精排服务可用，还要在页面发送一次“预算 300 元以内，找一个寄到中国的轻便背包”。检查流式回答、商品卡及运行记录。接口交互文档位于 [http://127.0.0.1:8000/docs](http://127.0.0.1:8000/docs)。
+健康接口应返回 `status: ok`。再发送“预算 300 元以内，找一个寄到中国的轻便背包”，检查流式回答、商品卡和运行记录；健康检查不代替模型效果验收。[API 文档](http://127.0.0.1:8000/docs)。
 
-要检查生产构建而非开发热更新：
+生产构建预览：
 
 ```bash
 npm --prefix frontend run build
 npm --prefix frontend run preview -- --host 127.0.0.1 --port 5174 --strictPort
 ```
 
-先确认 5174 没有现有服务。Preview 使用 `dist/`，修改源码后需重新 build 并刷新页面。
+确认 5174 空闲；Preview 使用 `dist/`，源码修改后需重新构建。
 
 ## 页面能做什么
 
 | 入口 | 使用方式与实际行为 |
 | --- | --- |
 | 我的选购 | 输入用途、预算、收货地；流式回答、商品卡、规格详情、2–3 件比较、心选收藏 |
-| 思考与执行记录 | 对话中展示工具步骤，展开查看条件和结果摘要；“执行记录”集中查看各轮过程。Think 仅展示供应商公开返回的思考流，模型未返回时不补造 |
-| 模型选择与管理 | 输入区选择模型、思考档位与上下文上限；管理列表显示和默认选项，校验后添加或编辑自定义连接；“设为新会话默认”是独立操作 |
-| 上下文用量圆环 | 点击查看当前模型、窗口和计数口径，手动整理工作上下文；完整对话与商品卡保留 |
-| `/` 选择 Skill | 输入 `/` 选择方案后发送；服务端核对版本与内容哈希、读取正文，再交给 Agent 执行 |
-| 扩展 | 管理插件、Skill 和 MCP 连接器；支持导入、版本、权限、试用、完整评测及停用，仅当前买家可用 |
-| 长期偏好 | 添加、编辑、删除“喜欢／避免”；先提炼去噪再落库，正向偏好按持久向量召回、负向约束全量保留；Agent 的记住、修改、删除工具经原生审批后执行；页面支持版本校验及变更记录 |
-| 订单与收藏 | 页内切换订单与收藏，紧凑横条展示商品；订单可按状态分页，取消需明确确认，刷新恢复终态 |
-| 自动化 | 每日、每周、单次或五字段 cron；绑定模型及 Skill，支持预览时间、暂停、立即执行、归档和执行记录。独立输出每次新会话；合并输出恢复同一会话的消息工作集后继续 |
-| 澄清选购需求 | Agent 调用澄清工具生成本次问题，前端只渲染；表单保存到服务端，提交后在同一会话继续核验商品 |
-| 最近选购与搜索 | 从侧栏打开或搜索历史，恢复完整会话、澄清状态与历史商品批次；浏览器缓存只用于加速；历史报价和库存需重新核验 |
-| 交易确认 | Agent 或页面生成确认单，买家明确批准后才执行本地订单与库存事务 |
+| 思考与执行记录 | 查看工具步骤、条件与结果摘要，以及模型公开返回的 Think |
+| 模型选择与管理 | 选择模型、思考档位和上下文上限；校验并管理自定义连接，独立设置新会话默认 |
+| 上下文用量圆环 | 查看窗口与计数口径，手动整理上下文；保留完整对话和商品卡 |
+| `/` 选择 Skill | 选择方案后发送；服务端核对版本、哈希并读取正文 |
+| 扩展 | 当前买家的插件、Skill、MCP 导入、权限、试用、评测和停用 |
+| 长期偏好 | 增删改“喜欢／避免”，提炼后持久化；正向语义召回、负向约束全量保留，支持版本与变更记录 |
+| 订单与收藏 | 商品收藏、订单状态分页、取消确认与终态恢复 |
+| 自动化 | 每日、每周、单次或五字段 cron；绑定模型和 Skill，支持预览、暂停、立即执行、归档与记录；每次独立会话或合并到同一会话 |
+| 澄清选购需求 | Agent 生成问题，表单保存到服务端，提交后在原会话继续 |
+| 最近选购与搜索 | 侧栏搜索和恢复会话、澄清状态、商品批次；历史价格和库存需重新核验 |
+| 交易确认 | 买家批准确认单后，由 Commerce 提交订单与库存事务 |
 
-对话里的记忆变更会先出现审批卡，点击“批准本次操作”才执行；拒绝不改记忆，刷新可恢复待审批操作。页面直接保存则无需再走 Agent 审批。
+Agent 修改长期偏好需审批，拒绝不写入，刷新可恢复待审批操作；页面直接保存无需再次审批。修改在下一轮生效，未保存的表单不是长期记忆。
 
-自动化的“自动开始”默认关闭，到点只生成待开始记录；打开后允许按计划查询与分析，下单、取消订单及修改长期偏好仍需确认。创建本身不额外执行一次。停机后只补最近一小时内最新一期，同任务未结束时跳过重叠触发；失败尝试保留，连续三次失败暂停。模型或 Skill 绑定版本变化会明确阻塞，需要重新选择保存，不静默扩大授权。
+自动化的“自动开始”默认关闭，到点仅生成待开始记录；开启后可查询分析，下单、取消及偏好变更仍需确认。创建不额外执行；停机只补最近一小时的最新一期，跳过重叠任务，连续三次失败暂停并保留记录。模型或 Skill 版本变化后须重新选择保存。
 
-页面采用浅蓝工作台布局，侧栏可搜索历史；手机通过左上角打开导航。右上角可关闭氛围插画。工具参数生成结束不代表执行成功，步骤分别标明进行中、等待确认、已批准、已完成或中断。新产生的工具与 Think 记录存入服务端运行日志，刷新和重开历史从同一买家、同一会话恢复；旧版会话没有这些记录时不推测补齐。工具详情仅展示允许字段的摘要，原有同买家工具协议与原始证据保持不变。Think 每段最多保存 8000 字，超过会明确标记；该展示不额外请求模型，供应商开关由可选的 `LLM_ENABLE_THINKING` 控制，未设置时保持原行为。
+手机导航位于左上角，右上角可关闭背景插画。工具步骤区分进行中、等待确认、已批准、已完成和中断，参数生成结束不等于执行成功。步骤与 Think 持久化到原会话；仅展示允许字段摘要，不补造旧记录。
 
-**体验多商品选购：**点击“新的选购”→“旅行好物，一起挑”，按“旅行装备”关键词一次请求 12 件候选，收货国家为中国、单件商品价不超过 500 元，运费和税费另列。这个入口走正常 Agent、商品检索与持久化链路，没有内置固定商品 ID 或前端填充卡片。可查看商品详情，勾选 2～3 件进行比较，再刷新验证候选恢复。商品仍来自样例目录；实际数量以商品区为准，模型或已有偏好可能影响结果，库存和价格按本次工具查询为准。此案例采用单次大类检索；跨子品类分批搜索目前仍将最后一批作为当前候选，不能把回答里汇总的数量当作当前卡片数。
+**体验多商品选购**：点击“新的选购”→“旅行好物，一起挑”，通过正常 Agent 链路请求 12 件旅行装备，寄往中国，单价不超过 500 元，运税另列。查看详情、勾选 2～3 件比较，再刷新检查恢复。实际候选数量以商品区为准；分批检索目前只保留最后一批为当前候选。
 
-例如：“记住我喜欢轻便的小众设计”“把喜欢黑色改成喜欢蓝色”“删除喜欢蓝色这条偏好”。只点保存成功的条目才是已持久化内容；未保存表单不是长期记忆。正在执行的一轮使用已加载上下文，修改在下一轮生效。个人文本 Skill 指导现有工具；扩展 Skill 可声明受控 Python 脚本，需单独沙箱、评测及授权，不在宿主执行或扩大交易权限。
+偏好示例：“记住我喜欢轻便设计”“把喜欢黑色改成蓝色”“删除喜欢蓝色这条偏好”。个人文本 Skill 指导现有工具；扩展 Python 脚本需沙箱、评测和授权，不在宿主执行或扩大交易权限。
 
-扩展提供 HTTP MCP 的连接检查与精确工具授权，以及容器内 Python／离线 stdio MCP。创建和试用只产生草稿，启用必须通过服务端完整评测。真实容器演示已验证；生产强隔离节点仍需部署验收，缺少规定运行时会拒绝执行。公开 DeepWiki 可直接测试，语雀需要专用令牌与受控服务接入；自定义智能体页面入口暂时收起，已有配置和执行代码保留。具体包格式、运行条件及边界见 [扩展示例与使用说明](examples/extensions/README.md)。
+扩展支持 HTTP MCP 连接检查与工具级授权、容器 Python 和离线 stdio MCP。创建/试用产生草稿，启用需完整评测；容器演示已验证，生产隔离仍待验收，缺运行时则拒绝执行。DeepWiki 可直接测试，语雀需令牌与受控服务；自定义智能体入口暂时隐藏，配置和代码保留。[扩展示例与使用说明](examples/extensions/README.md)。
 
-新安装的公共 Skill 目录可能为空：已发布的演示方案属于运行态数据，不随源码自动发布。首次体验可先创建自己的 Skill；公共方案由可信操作员通过 [能力管理脚本](scripts/capabilities.py) 导入、审核、发布或撤回，参数可用 `uv run python -m scripts.capabilities --help` 查看。
+公共 Skill 属于运行数据，不随源码自动发布；首次可创建个人 Skill。公共方案通过 [能力管理脚本](scripts/capabilities.py) 导入、审核、发布或撤回：`uv run python -m scripts.capabilities --help`。
 
 ## 技术架构与请求路径
 
@@ -159,7 +185,9 @@ flowchart TD
     Main -->|task_dispatch 按需派发| Sub[SearchAgent / TradeAgent]
     Sub --> Tools
     Tools --> Search[Embedding → Qdrant → Reranker]
-    Tools --> DB[(SQLite：会话、偏好、确认、订单、Skill)]
+    Tools --> Commerce[公共 Commerce：商品、确认、订单、库存、支付、售后]
+    Tools --> Knowledge[公共 Knowledge：品类知识与证据]
+    Orchestrator --> DB[(宿主 SQLite：会话、偏好、Skill)]
     API --> Journal[(AG-UI 运行与事件日志)]
     Legacy[旧 intents HTTP 接口] -->|启用队列时| Redis[Redis Streams]
     Redis --> Worker[独立 worker]
@@ -167,47 +195,49 @@ flowchart TD
     Orchestrator -. OTLP .-> Trace[Langfuse / OTel Collector]
 ```
 
-- **前端与传输**：React 18、TypeScript、Vite；官方 `@ag-ui/client/core 0.0.59` 对接后端 `ag-ui-protocol 0.1.22`。组件消费结构化商品和确认数据，不从模型 Markdown 猜测价格、库存或订单状态。
-- **Agent 编排**：AgentScope 2.x，MainAgent 持有业务工具直接完成简单任务；需要并行、上下文隔离或长链时通过 `task_dispatch` 调用 SearchAgent/TradeAgent。子 Agent 与主 Agent 复用业务工具装配。
-- **业务分层**：DDD 洋葱架构。领域层定义实体和端口，应用层负责用例、工具与编排，基础设施层实现数据库、模型和检索适配，FastAPI 位于最外侧；`composition.py` 统一装配 API 与 worker。
-- **检索与知识**：版本化 JSONL 商品目录装入内存仓储；embedding → Qdrant → HTTP reranker，两级降级到向量排序或关键词。精确商品/SKU ID 可直接查权威目录；预算等硬约束由代码过滤。品类知识使用 Markdown + AgentScope KnowledgeBase。BM25/RRF Hybrid 已实现，默认关闭，尚未证明收益。
-- **上下文与记忆**：偏好经模型提炼后与向量原子持久化，通过 AgentScope 2.x MiddlewareBase 在每轮语义召回并注入独立 hint；个人 Skill 常驻元数据，正文按需加载。工具完整证据与模型决策投影分离，支持证据回查、清理和压缩；预算不足时规则回复收口。Prompt 与工具合同版本绑定会话。
-- **模型配置与计数**：[ModelRegistry](app/infrastructure/model_registry.py) 统一读取内置目录和买家配置；会话选择、每轮执行快照、窗口及思考参数持久化。AgentScope 的 `count_tokens` 接口委托 [计数适配层](app/infrastructure/model_counting.py)，页面圆环与容量检查共用模型身份和计数口径；回退模型独立核验容量并记录消耗。
-- **交易与可靠性**：确认、幂等操作、订单与库存由 SQLite 事务提交；会话 lease/fencing/CAS 防并发旧写。队列具备 pending 回收、死信与归档。网关并发、重试、熔断和 Harness 约束工具及模型执行。
-- **观测与评测**：OTel/OTLP 关联 API、Agent、模型、工具，队列路径传播 Trace 上下文；Langfuse 可接收追踪与评分。独立 dev/release 数据、运行清单和门禁保留真实失败，不用单测通过代替效果达标。
+- **前端**：React 18、TypeScript、Vite；`@ag-ui/client/core 0.0.59` 对接 `ag-ui-protocol 0.1.22`，消费结构化商品和交易数据。
+- **编排**：MainAgent 直接调用工具，需并行、隔离上下文或长链执行时，通过 `task_dispatch` 派发 SearchAgent/TradeAgent，复用同一业务工具。
+- **分层**：DDD 洋葱架构；领域实体与端口、应用用例、基础设施适配、FastAPI 分层，由 `composition.py` 装配 API 和 worker。
+- **检索与知识**：共享目录 embedding → Qdrant → reranker，Commerce 核验交易前的价格、库存与店铺；Knowledge 提供品类知识和证据，本地 KnowledgeBase 仅作 fixture。BM25/RRF Hybrid 默认关闭，收益待验收。
+- **上下文与记忆**：偏好提炼后与向量原子持久化，Middleware 每轮召回；Skill 元数据常驻、正文按需加载。工具证据独立保存并支持回查、裁剪和压缩，预算不足时规则收口；会话绑定 Prompt 与工具合同版本。
+- **模型与计数**：[ModelRegistry](app/infrastructure/model_registry.py) 持久化配置与每轮快照；AgentScope `count_tokens` 委托 [计数适配层](app/infrastructure/model_counting.py)，与页面和容量检查共用口径，回退模型独立核验与计量。
+- **可靠性**：Commerce 事务提交确认、订单与库存，宿主 lease/fencing/CAS 防旧写；队列支持 pending 回收、死信和归档，网关支持并发控制、重试与熔断。
+- **观测**：OTel/OTLP 关联 API、Agent、模型、工具与队列 Trace；Langfuse 接收追踪和评分，dev/release 分离并保留运行清单及失败证据。
 
-**两条执行路径要分清**：当前网页的 AG-UI 请求在 API 进程直接执行，运行结果写持久日志；`QUEUE_ENABLED=1` 不会把这条路径自动转交 worker。Redis 队列用于旧 `/commerce/intents` 与异步任务入口，未启用队列时旧同步入口也在 API 进程执行。AG-UI 为保留商品等结构化事实，不使用只缓存最终文本的语义回复缓存。
+**执行路径**：AG-UI 在 API 进程执行并记录日志，不经 Redis worker，也不使用最终文本语义缓存。Redis 队列仅服务旧 `/commerce/intents` 和异步任务；未启用时旧同步入口也由 API 执行。
 
 ## 选择与接入模型
 
-点击发送按钮附近的模型名称，可搜索并选择已配置模型，调整本次上下文上限和思考设置；“模型管理”提供默认/自定义列表、显示开关以及分档窗口滑杆。主行是展示名称（如`Qwen3.8-Max`），副行`API · qwen3.8-max`才是发送给模型服务的实际名称。同一端点、凭据、协议及API型号只显示一个条目；不同网关或凭据不会误合并。目录隐藏保留原配置及历史快照，不改绑既有会话。要让后续新会话采用当前选择，单独点击“设为新会话默认”；已有会话保持原选择。
+点击输入区模型名可搜索、选择模型并调整窗口与思考参数；“模型管理”控制显示和默认选项。主行是展示名，副行 `API · 模型ID` 才是请求型号。同端点、凭据、协议和型号去重；隐藏不删除配置或历史。新会话默认需单独设置，已有会话保持原绑定。
 
-模型配置位于 [configs/models.yaml](configs/models.yaml)，首次沿用 `.env` 的当前模型、窗口和回退配置。“默认”页也列出当前网关尚未接入的Qwen3.8 Max/Flash、Qwen3.7 Plus/Flash参考预设：官方文档在2026-10-08核对为1M窗口，来源和日期随预设保存。待连接条目不能选用；管理员点击“连接”后，用现有网关验证，成功才保存并开放选择，失败保留重试入口。已经接入的同型号不会再显示一份待连接预设。添加入口仍支持自己的服务；重复提交相同运行配置复用既有模型，不重复创建。页面配置保存到 SQLite，不把选择写回 `.env`。模型档案只追加修订，运行使用冻结版本：生成中保存的选择在下一轮生效，等待 AgentScope ASK 审批时继续使用原模型与参数。刷新读取同一会话的配置；切到更小窗口会先检查已有上下文，不能安全容纳时提示先整理或改用更大窗口，原选择和历史保留。
+[configs/models.yaml](configs/models.yaml) 定义模板，首次沿用 `.env` 的模型、窗口与回退配置。预设含 Qwen3.8 Max/Flash、Qwen3.7 Plus/Flash，保留 2026-10-08 核对的 1M 窗口来源与日期。待连接预设须经管理员验证后才可选择，失败可重试；已有同型号或相同配置不重复创建。
 
-**模型支持上限与本次上限不同。** 例如模型声明支持128K，可在目录允许范围内选择64K/128K本地预算；64K不是向供应商申请另一种模型窗口。当前仅开放离散 `local_budget` 档位，不发送虚构的窗口参数，也不能用滑块突破供应商容量。更大窗口不会自动扩大 Harness 的48K工作目标。
+页面配置追加修订到 SQLite，不写回 `.env`。每轮冻结快照，生成中修改下一轮生效，等待 ASK 审批时保留原参数。切换到更小窗口须先通过容量检查，否则保留原选择并提示整理。**本地预算不改变模型能力**：`local_budget` 只在声明上限内取离散档位，也不扩大 Harness 的 48K 工作目标。
 
 自定义接入步骤：
 
-1. 在模型管理中添加模型，选择千问预设或手工填写 OpenAI Chat Completions 兼容服务地址、模型 ID 和 API Key。也可明确勾选“沿用当前网关连接”，由服务端复用同地址、同供应商的指定版本凭据，不向页面返回密钥。
-2. 展开容量与思考设置，填写窗口、独立输入上限、输出预留及离散档位。千问预设提供128K/200K/400K/1M预算，默认200K；官方最大输出131,072与实际8,192输出预留分别记录。未确认支持思考时保持“不启用思考参数”。
-3. 可先点“测试连接”，仅校验，不保存；确认后点“校验并添加模型”。服务端用固定、无买家数据的小样例验证流式输出、工具往返和所选思考参数，同时记录返回型号。修改表单后旧测试结果失效；预设遇到网关返回其它型号时拒绝保存，缺少返回型号则标未知。小探针不证明最大窗口容量，也不替代任务效果评测。
-4. 通过后再从列表选择。编辑时密钥不回显，留空可保留；修改服务地址或供应商必须填写对应新密钥，避免把旧凭据发送到新服务。
+1. 选择预设或填写 OpenAI Chat Completions 兼容地址、模型 ID、API Key；可显式沿用同地址、同供应商的指定网关凭据。
+2. 设置窗口、输入上限、输出预留及档位。千问预设为 128K/200K/400K/1M，默认 200K；最大输出 131,072 与实际预留 8,192 分别记录。未确认思考能力时不启用参数。
+3. “测试连接”只校验，“校验并添加模型”才保存。固定无买家数据样例验证流式、工具往返、思考参数和返回型号；修改表单后需重测，预设返回其它型号则拒绝，未返回则标未知。探针不证明最大窗口或任务效果。
+4. 通过后选择模型。编辑时密钥不回显，留空保留；换地址或供应商必须提供新密钥。
 
-网页只开放兼容协议，不接受任意脚本或请求模板。默认只允许本机演示连接管理；远端采用签名身份时，另配置 `MODEL_ADMIN_BUYERS`。私有网络模型需显式配置 `MODEL_ALLOWED_LOCAL_HOSTS`，远端地址要求 HTTPS，云元数据与链路本地地址始终拒绝。密钥在服务端加密保存，不进入浏览器存储、模型公开目录或执行事件。
+网页仅支持兼容协议，不接受脚本或请求模板。默认允许本机演示管理；远端须签名身份及 `MODEL_ADMIN_BUYERS`，私网模型还需 `MODEL_ALLOWED_LOCAL_HOSTS`。远端要求 HTTPS，拒绝云元数据及链路本地地址。凭据加密保存于服务端，不进入公开目录或执行事件。
 
-Token 计数仍通过 AgentScope：默认是 SDK 估算加同模型、同网关的保守校准，不能称为实际用量。计数适配层也支持经核验的本地 tokenizer + chat template，需要匹配模型、思考参数和文件哈希；仅可信部署配置可指定，页面自定义连接暂使用校准估算。依赖、模板或匹配条件不满足时明确退回估算，不按品牌猜 tokenizer，不在点击圆环时联网下载。实际 usage 由供应商调用结果单独记录，上一请求用量不等于已追加回答后的当前窗口占用。
+**Think**：`LLM_ENABLE_THINKING=1/true` 开启，`0/false` 关闭，留空不发参数；主模型与回退模型均须支持，否则更换兼容模型或清空回退配置。自定义连接按已验证能力展示选项。仅展示供应商返回的 `reasoning_content/reasoning`，每段最多保存 8,000 字并标记截断，不额外调用模型。改环境后重启后端或重建容器；已有会话仍用冻结版本，可重新选择。
 
-回滚时可先在列表重新选择内置当前网关及原档位，再独立恢复新会话默认；正在进行的轮次仍完成原快照。不要删除数据库或主密钥来“重置”配置。若回退工程版本，先停止写入并保留整个数据目录和原主密钥；旧版本不会理解新增模型绑定，不应在未验证恢复路径时继续处理待审批交易。
+Token 默认由 AgentScope SDK 估算并按同模型、同网关保守校准。可信部署可配置匹配模型、思考参数和哈希的本地 tokenizer/chat template；不匹配时退回估算，页面自定义连接仍用估算，点击圆环不下载模型。供应商实际 usage 单独记录，与当前窗口占用不同。
+
+回滚时重新选择原网关、档位和新会话默认，进行中的轮次沿用原快照。回退代码前停止写入、备份数据和主密钥；未验证旧版模型绑定兼容性前，不继续处理待审批交易。
 
 ## 上下文整理与长对话
 
-发送按钮旁的圆环显示上下文窗口使用比例，点击可查看用量、手动「整理上下文」及只读「本次选购摘要」。用量是同一版本已保存会话的保守估算，包含系统提示、工具定义和对话，不含正在输入的草稿；生成中显示上轮已保存估算，完成后刷新。尚无可用统计时圆环默认显示 0%，详情明确标记「默认值 · 尚无统计」，不代表已测得零用量。它不是累计账单用量。摘要展示带原话来源的预算、收货地、商品约束及选择；修改需求直接发消息。运行中或等待工具审批时不能整理，短会话会提示无需整理。整理操作、版本和完成结果保存在服务端，刷新后可以继续查看；完整聊天和商品卡不会因整理消失。
+上下文圆环估算已保存会话的系统提示、工具和对话，不含输入草稿，也不是累计账单。生成中沿用上轮统计，结束后刷新；暂无统计时显示带说明的默认 0%。点击可整理上下文，或查看含原话来源的预算、收货地、约束与选择摘要；修改需求直接发消息。运行中和待审批时不能整理，短会话无需整理；操作结果持久保存，完整聊天和商品卡保留。
 
-自动治理通过 `CONTEXT_STRATEGY=legacy / layered` 切换，**二轮专项验收通过，本机及示例配置启用 layered；代码缺省仍为 legacy，可随时回滚**。二轮开发集选择 `CONTEXT_PRUNING_TIMING=pressure`（成功读取后且出现压力时裁剪）；新策略先保存完整工具证据，入口只删除展示/诊断冗余；新结果至少被模型成功读取一次，且离开最近完整轮次后，才具备裁剪资格。选中商品、不同目的地/币种/数量的报价和历史价格比较受到保护。旧结果保留证据引用，按展示批次、商品位置、SKU 和字段组回查。
+`CONTEXT_STRATEGY` 支持 `legacy / layered`：二轮专项通过后本机及示例采用 `layered`，代码缺省仍为 `legacy`。`CONTEXT_PRUNING_TIMING=pressure` 先存完整证据；结果被模型成功读取、离开最近完整轮次且出现压力后才可裁剪。选中商品、不同目的地/币种/数量的报价及价格比较受保护，旧证据可按批次、位置、SKU 和字段组回查。
 
-商品软预算初值 6,000 估算 token，工作上下文目标不超过 48,000；系统提示、工具定义、消息统一计入，输出至少预留 8,192，并留模型窗口的 5%（至少 4,096）安全余量。先裁剪再摘要，不会为了达到软预算强删买家要求。长期偏好仍读取当前数据库；上下文摘要不会写成长期记忆。
+商品软预算为 6,000 估算 token，工作目标 48,000，包含系统提示、工具与消息；输出预留至少 8,192，另留窗口 5%（至少 4,096）余量。先裁剪再摘要，不强删买家要求；偏好读取当前数据库，摘要不写入长期记忆。
 
-历史实验范围：2026-09-10 二轮上下文专项包含开发108次、原主留出252次（原始BLOCK保留），另做成组网络恢复复核及36次独立完整成本复核。**35.85%** 的实际输入下降来自这36次长对话实验，包含摘要与回查消耗，不代表当前版本或生产账单的收益保证。当前修改仍需按下文的验证流程重新评测；真实 usage 缺失时标为未知，不能用估算节省替代实际收益。
+历史结果：2026-09-10 专项含开发 108 次、原留出 252 次（保留 BLOCK）、网络恢复复核及 36 次完整成本复核。**35.85%** 实际输入下降仅来自这 36 次长对话，已计摘要与回查，不代表当前版本或生产收益；缺失 usage 标为未知，新改动需重新评测。
 
 ## 数据保存在哪里
 
@@ -215,67 +245,72 @@ Token 计数仍通过 AgentScope：默认是 SDK 估算加同模型、同网关�
 
 | 数据 | 位置 / 归属 |
 | --- | --- |
-| Agent 会话状态、对话流水、旧偏好迁移来源、交易确认、订单与库存 | `data/globex.db`，按买家/会话核验归属 |
-| AG-UI run、消息、状态及可重放事件 | `data/ag_ui_runs.db` |
-| 自动化定义、每次执行、重试尝试、幂等命令、授权审计和调度心跳 | 同一 `data/ag_ui_runs.db`；按买家隔离，与执行预约在同库事务中校验 |
-| 规范化长期偏好、持久向量、版本/来源、操作审计及迁移标记 | `data/buyer_memory.db`；旧 PreferenceStore 首次访问时提炼迁移 |
+| Agent 会话、对话流水与旧偏好迁移来源 | `data/globex.db`，按买家/会话隔离 |
+| 商品、交易确认、订单、库存、支付与售后 | 公共 Commerce 权威库；本机为 `commerce-service/runtime/commerce.sqlite3` |
+| AG-UI run、消息、状态、重放事件及自动化定义、执行、重试与审计 | `data/ag_ui_runs.db`；按买家隔离，自动化执行预约在同库事务校验 |
+| 长期偏好、向量、版本、来源、审计与迁移标记 | `data/buyer_memory.db`；旧偏好首次访问时提炼迁移 |
 | 买家个人 Skill 与不可变修订 | `data/buyer_skills.db` |
 | 公开 Skill、审核策略 / Prompt 版本 | `data/capabilities.db` / `data/prompts/registry.sqlite3` |
-| 模型档案修订、加密凭据、买家显示偏好与新会话默认 | `data/models.sqlite3`；会话模型绑定与执行快照由会话/运行持久库保存 |
-| 自定义模型凭据主密钥 | 默认 `data/.secrets/model_registry.key`；可用服务端 `MODEL_MASTER_KEY` 替代，不能随数据库公开分发 |
-| 本地向量索引 | `data/qdrant/`；配置 Qdrant 服务端时由该服务保存 |
+| 模型修订、加密凭据、显示偏好与默认项 | `data/models.sqlite3`；会话绑定与执行快照在会话/运行库 |
+| 模型凭据主密钥 | `data/.secrets/model_registry.key`，或服务端 `MODEL_MASTER_KEY` |
+| 商品向量索引 | 本机共享栈为 `data/product-vectors-multilingual/qdrant`；未启用共享商品索引时为 `data/qdrant/`；远程 Qdrant 由服务端保存 |
 | 队列终态归档 | `data/queue_archive.db`；启用队列时使用 |
 | 心选收藏 | `data/buyer_favorites.db`，按 `buyer_id` 保存和查询 |
 | 近期会话显示缓存、当前会话指针 | 浏览器 `localStorage`，只作加速；无缓存时仍从数据库恢复 `pao-coder` |
 | 当前导航位置 | 当前标签页 `sessionStorage`；刷新保留 |
 
-`DATABASE_URL=file` 只将会话、流水和偏好切到 JSON Store，交易仍保存到独立 `trade.db`，AG-UI、个人 Skill 和新的语义记忆也仍用各自 SQLite 库。模型管理与会话模型选择依赖 SQL 会话绑定，默认 SQLite 模式支持；旧 file 模式不提供这些功能，模型接口会明确返回不可用，不回退成仅浏览器保存。
+`DATABASE_URL=file` 仅将旧会话、流水和偏好存储切为 JSON；交易始终由 Commerce 管理，AG-UI、个人 Skill 和语义记忆仍用独立 SQLite。旧 file 模式不支持依赖 SQL 会话绑定的模型管理与选择，接口会明确返回不可用。
 
-默认固定用户 `pao-coder`，不实现额外账号系统。初始化按用户从数据库读取会话目录，恢复有效的当前会话，指针无效或空草稿则恢复最近持久会话。偏好、个人 Skill、订单和收藏均按相同用户查询；清除浏览器缓存不会更换默认用户。开发隔离测试可显式配置 `VITE_BUYER_ID`。前后端都需保留原有数据与身份，不要通过删除 `data/`“修复”启动问题。备份可先停止写入进程再复制整个数据目录；运行中备份 SQLite 应使用一致性备份方法，不能只拷主文件忽略 WAL。
+演示用户固定为 `pao-coder`，无额外账号系统；会话、偏好、Skill、订单和收藏按同一身份查询。清缓存不换用户，当前会话无效时恢复最近持久会话；隔离测试可设 `VITE_BUYER_ID`。备份时先停写并复制完整数据目录，运行中用 SQLite 一致性备份，不能忽略 WAL。
 
-恢复自定义模型配置时同时需要原加密数据库和原主密钥，建议分开保管。自动生成的密钥目录权限为700、密钥文件为600；远端部署宜用独立 Secret 管理提供 `MODEL_MASTER_KEY`。直接换一把主密钥无法解密旧凭据，不是密钥轮换流程。
+恢复模型配置需原加密库与主密钥，建议分开保管；自动生成目录/文件权限为 700/600。远端用 Secret 管理 `MODEL_MASTER_KEY`，直接换密钥无法解密旧凭据。
 
-断开或刷新网页只断开订阅，服务端本轮继续执行；点击“停止”才明确取消。API 重启后尚未完成的运行会标为中断，保留已接收内容，不恢复模型内部执行栈。重新打开页面时，从持久事件和会话数据恢复已保存的内容及运行状态。
+刷新网页只断开订阅，本轮继续；点击“停止”才取消。API 重启将未完成运行标为中断，保留已有内容，不恢复模型内部执行栈；页面从持久事件和会话恢复状态。
 
-## 可选配置与前置依赖
+## 配置与依赖
 
 完整默认值以 [settings.py](app/infrastructure/settings.py) 为准，常用项见 [.env.example](.env.example)。
 
 | 配置 | 作用与前提 |
 | --- | --- |
-| `EMBEDDING_BASE_URL/API_KEY/MODEL`、`EMBEDDING_DIM` | 网关需提供 embeddings；维度必须匹配模型及索引，默认 1024。换模型/维度需规划重建索引 |
+| `COMMERCE_SERVICE_URL`、`COMMERCE_BUYER_TOKEN` | 必需的公共交易中心连接；本机启动器按买家角色注入 |
+| `EMBEDDING_BASE_URL/API_KEY/MODEL`、`EMBEDDING_DIM` | 模型与索引维度须一致；代码缺省 1024，本机共享配置为 384。换模型/维度需规划索引迁移 |
 | `RERANKER_BASE_URL`、`RERANKER_MODEL` | 可用 HTTP 精排服务；不配会走向量排序，主链正式门禁会因降级阻断 |
 | `QDRANT_URL` | 为空使用本地嵌入式索引；API + worker 多进程应共用 Qdrant 服务端 |
 | `REDIS_URL`、`QUEUE_ENABLED`、`WORKER_CONCURRENCY` | Redis 支持缓存、共享限流、队列；启用旧意图队列必须启动 worker。只使用 Redis 缓存时可设 `QUEUE_ENABLED=0` |
-| `LANGFUSE_BASE_URL/PUBLIC_KEY/SECRET_KEY` | 三项齐全时自动装配现有 OTLP 导出；不配置不影响选购。地址填写纯 URL，例如 `https://cloud.langfuse.com` |
-| `OTEL_EXPORTER_OTLP_ENDPOINT` 或 `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | 已有 Collector 时使用；显式 OTLP 配置优先。认证头通过 `OTEL_EXPORTER_OTLP_TRACES_HEADERS` 或 `OTEL_EXPORTER_OTLP_HEADERS` 配置，格式为逗号分隔的 `名称=值`，示例见 `.env.example` |
+| `LANGFUSE_BASE_URL/PUBLIC_KEY/SECRET_KEY` | 三项齐全时自动配置 OTLP 地址和认证；URL 如 `https://cloud.langfuse.com`，不配置不影响选购 |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` / `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | 显式 Collector 配置优先；`OTEL_EXPORTER_OTLP_TRACES_HEADERS` / `OTEL_EXPORTER_OTLP_HEADERS` 以逗号分隔 `名称=值`，见 `.env.example` |
 | `TAVILY_API_KEY` | 配置后注册 Web 搜索工具；不配不影响目录检索 |
 | `KNOWLEDGE_SERVICE_URL`、`KNOWLEDGE_BUYER_TOKEN` | 公共品类知识服务地址与买家服务凭据；仅由后端 Secret 注入，不能使用卖家或管理令牌 |
 | `CATEGORY_KNOWLEDGE_MODE` | 默认 `shared`，正式知识走公共服务；`fixture` 仅用于显式隔离演示，合成内容不能作采购事实 |
 | `KNOWLEDGE_TIMEOUT_SECONDS` | 公共知识 SDK 请求超时，默认 20 秒 |
 | `TOKEN_BUDGET_TOTAL`、`REPLY_TOKEN_BUDGET` | 默认 0；启用后限制请求预算，需根据模型与任务实际测量 |
-| `CONTEXT_SIZE`、`LLM_FALLBACK_CONTEXT_SIZE` | 内置主/回退模型的声明窗口；回退未单独配置时兼容沿用主值，不代表供应商保证。模型管理的合法本地档位不超过对应声明上限 |
+| `CONTEXT_SIZE`、`LLM_FALLBACK_CONTEXT_SIZE` | 主/回退模型声明窗口；回退未配置时沿用主值，本地档位不能超过声明上限 |
 | `MODEL_ADMIN_BUYERS` | 逗号分隔的签名管理员身份；远端连接管理还检查来源。固定买家 ID 本身不授予管理权限 |
 | `MODEL_ALLOWED_LOCAL_HOSTS` | 显式允许自定义模型访问的本地/私有域名或 IP，逗号分隔；不是 URL，不取消元数据地址禁用规则 |
-| `MODEL_MASTER_KEY` | 可选 Fernet 主密钥，由服务端 Secret 注入；未设置时在 `DATA_DIR/.secrets/` 生成并持久保存，不可放入任何 `VITE_*` |
+| `MODEL_MASTER_KEY` | Fernet 主密钥；未指定时在 `DATA_DIR/.secrets/` 生成并持久保存 |
 | `IDENTITY_MODE`、`IDENTITY_HMAC_SECRET` | 默认 `demo` 是客户端声明身份；`hmac` 校验签名身份，密钥至少 32 字节，不等同于完整登录/SSO |
 | `PROMPT_PIN_VERSION` | 常规首次启动留空；只填写当前数据目录已导入的版本，不复制别人机器的版本 ID |
 | `API_PROXY_TARGET` | Vite 后端代理目标，改后重启 Vite；例如后端改为 8001 时设为 `http://127.0.0.1:8001` |
 | `VITE_API_BASE` | 浏览器跨域直连 API 才需要，还需配置后端 CORS；生产构建需重新 build |
 
-所有 `VITE_*` 都可能进入浏览器构建产物，不能放模型、Langfuse 私钥或 HMAC 服务端密钥。启用 `hmac` 身份模式时，由可信操作员使用 [身份令牌脚本](scripts/issue_identity_token.py) 签发短期买家 token，客户端通过 `Authorization: Bearer <token>` 发送；签发密钥从服务端环境读取。参数可用 `uv run python -m scripts.issue_identity_token --help` 查看。
+模型、检索、Tavily、Langfuse、HMAC 与模型主密钥只通过后端环境或 Secret 提供。数据库连接用 `DATABASE_URL`（兼容 `MYSQL_URL`），Redis 用 `REDIS_URL`。所有 `VITE_*` 均可能进入浏览器，禁止写入凭据；`.gitignore` 不能清除已提交内容或阻止强制添加。
 
-Langfuse 只需填写上表中的三项配置，即可自动生成 OTLP 导出地址和认证头。配置后发送一次真实页面请求，再到对应项目核对 Trace；本地启动成功不代表远端已收到数据。
+`hmac` 模式由可信操作员用 [身份令牌脚本](scripts/issue_identity_token.py) 签发短期 token，客户端以 `Authorization: Bearer <token>` 发送；签发密钥来自服务端环境。用法：`uv run python -m scripts.issue_identity_token --help`。
 
-品类知识的查询条件只有 `categoryId`、`platformCode`、`countryCode`。国家是买家指定的目标市场，未知不默认全球；空间由买家服务令牌绑定，租户由宿主会话身份注入。命中资料后按本会话取得的 `evidenceId + releaseId` 回读正文与依赖，续页必须连续读取；`retrievalContext` 显示这份证据原本的三项条件，避免混淆多国采购分支。重启恢复后需重新检索获取句柄。服务未配置、不可用或没有已发布内容时明确报告，不回退 `knowledge/` 下的合成资料。工具合同变化会使旧固定 Prompt 需要重新导入复核；本次代码不自动修改运行库或已发布 Prompt。
+Langfuse 配置后应发送一次页面请求，并在对应项目核对 Trace。
+
+品类知识按 `categoryId`、`platformCode`、`countryCode` 查询，未知国家不默认全球；服务令牌绑定空间，会话身份提供租户。用本会话的 `evidenceId + releaseId` 回读正文与依赖，连续读取续页；`retrievalContext` 保留原查询条件，重启后须重新检索。服务或已发布资料不可用时明确报告，不回退合成知识；工具合同变化须复核旧 Prompt，不自动改库或发布。
 
 ## Docker Compose 启动
 
-需要支持 `additional_contexts` 的 Compose 与 BuildKit。公共工程 `../../../../公共工程/commerce-service` 与 `../../../../公共工程/knowledge-service` 必须与本工程同时检出；Compose 分别使用 `commerce_src`、`knowledge_src` 命名构建上下文，只复制公共包源码，不复制 `.env`、数据库或 runtime。
+使用支持 `additional_contexts` 的 Compose 与 BuildKit，同时检出两个公共工程。`commerce_src`、`knowledge_src` 仅复制公共源码，不带 `.env`、数据库或 runtime。
 
-先部署独立 Commerce 中心并让买家端、商家端指向同一实例。它独占订单、库存、支付与售后权威库；本 Compose 不新建交易中心或第二份交易库。API 与 worker 都要求显式设置 `COMMERCE_SERVICE_URL`、`COMMERCE_BUYER_TOKEN`，缺失或空值时 Compose 直接拒绝启动。令牌由后端 Secret 注入，不放进 `VITE_*`。SDK 对非本机地址要求 HTTPS；容器的 `localhost` 是容器自身，宿主部署应提供容器可达的 HTTPS 网关，不能用 `http://host.docker.internal` 绕过传输校验。
+先部署买卖两端共用的 Commerce 与 Knowledge，再设置 `COMMERCE_SERVICE_URL/COMMERCE_BUYER_TOKEN`、`KNOWLEDGE_SERVICE_URL/KNOWLEDGE_BUYER_TOKEN`。Commerce 配置缺失时 Compose 拒绝启动；令牌只注入后端。
 
-在根目录准备好 `.env` 与模型、交易中心连接凭据，确认 5173、8000、6333、6379 未被其它服务占用：
+此 Compose 不包含公共业务服务和本地检索模型。容器的 `localhost` 指向自身，不能照搬本机 18081 地址；使用容器可达地址，公共服务非本机连接须 HTTPS，不能用 `http://host.docker.internal` 绕过校验。
+
+配置 `.env`，确认 5173、8000、6333、6379 空闲：
 
 ```bash
 docker compose --env-file .env -f docker/docker-compose.yaml config --quiet
@@ -284,18 +319,22 @@ docker compose --env-file .env -f docker/docker-compose.yaml ps
 docker compose --env-file .env -f docker/docker-compose.yaml logs --tail 100 app worker
 ```
 
-只构建后端镜像时，同样必须显式提供公共包上下文（此命令不启动服务）：
+仅构建后端镜像：
 
 ```bash
 commerce_src_dir="$(cd ../../../../公共工程/commerce-service && pwd)"
-docker buildx build --build-context "commerce_src=$commerce_src_dir" --load -t globex-agent:local .
+knowledge_src_dir="$(cd ../../../../公共工程/knowledge-service && pwd)"
+docker buildx build --build-context "commerce_src=$commerce_src_dir" \
+  --build-context "knowledge_src=$knowledge_src_dir" --load -t globex-agent:local .
 ```
 
-访问 [http://127.0.0.1:5173](http://127.0.0.1:5173)。包含 API、worker、Qdrant、Redis 和 Nginx 静态前端；Nginx 同源代理 API 并关闭 SSE 缓冲。`config --quiet` 只验证配置，避免将展开后的密钥打印出来。
+访问 [http://127.0.0.1:5173](http://127.0.0.1:5173)。组合包含 API、worker、Qdrant、Redis、Nginx 前端，代理关闭 SSE 缓冲；`config --quiet` 验证配置而不打印密钥。
 
-Compose 用 `app-data`、`qdrant-data`、`redis-data` 命名卷，**不会自动读取本机 `data/` 中的买家记录或已发布方案**。`app-data` 中的 SQLite 只保存会话、Prompt、模型等宿主状态，不是交易权威库。不要直接沿用本机 `DATABASE_URL`、`DATA_DIR`、`PROMPT_PIN_VERSION`；容器路径与版本库需要对应。镜像包含 `configs/models.yaml`；模型库与自动生成的主密钥持久保存到 `app-data`。API 与 worker 已共用透传 `MODEL_MASTER_KEY`、`MODEL_ADMIN_BUYERS`、`MODEL_ALLOWED_LOCAL_HOSTS`、`MODEL_RECOVERY_MODE`、`LLM_ENABLE_THINKING` 和 `LLM_FALLBACK_CONTEXT_SIZE`；可选窗口留空按默认规则处理，`LLM_FALLBACK_MODEL=` 明确关闭回退。独立 `EMBEDDING_BASE_URL/API_KEY` 也已透传；其它字段须核对 Compose，不能假定 `.env` 中所有变量都会自动进入容器。
+`app-data`、`qdrant-data`、`redis-data` 命名卷**不会自动读取本机数据**。`app-data` 保存会话、Prompt、模型库和主密钥，交易仍归 Commerce。核对容器的 `DATABASE_URL`、`DATA_DIR`、`PROMPT_PIN_VERSION`，不要直接沿用本机值。
 
-通过 Nginx/容器访问时，API 看到的是代理地址，不能作为本机演示管理授权。需要页面添加或编辑连接时，请采用签名身份模式和 `MODEL_ADMIN_BUYERS`，并配置允许的浏览器来源；不要通过信任任意转发地址绕过管理检查。
+镜像包含模型模板，API/worker 共用主密钥、管理员、私网白名单、恢复模式、思考和回退窗口配置，并透传独立 embedding 地址/密钥。可选窗口留空用默认值，`LLM_FALLBACK_MODEL=` 关闭回退；其它变量以 [Compose 配置](docker/docker-compose.yaml) 为准，不会自动导入整个 `.env`。
+
+Nginx 代理地址不授予本机管理权限。页面管理模型需签名身份、`MODEL_ADMIN_BUYERS` 与允许的浏览器来源，不信任任意转发地址。
 
 暂停并保留数据：
 
@@ -303,11 +342,11 @@ Compose 用 `app-data`、`qdrant-data`、`redis-data` 命名卷，**不会自动
 docker compose --env-file .env -f docker/docker-compose.yaml down
 ```
 
-不要加 `-v`，该参数会删除命名卷。容器内不要用 `localhost` 访问宿主机模型服务，应使用部署环境可达的地址。
+不要加 `-v`，它会删除命名卷。
 
 ## 验证与排错
 
-按当前代码和环境执行以下检查，分别查看后端测试、前端测试、生产构建及数据校验结果。历史阶段的通过数量不能替代当前版本验收；测试跳过、外部服务失败与效果门禁未通过应分别记录。
+**工程回归、外部链路和模型效果分别验收**，不沿用历史通过结论；保留跳过项、失败与原始证据。
 
 ```bash
 # 基础代码回归；隔离本机 Langfuse 项目，避免把测试 Trace 导出到真实项目
@@ -318,11 +357,11 @@ npm --prefix frontend run build
 uv run python -m scripts.eval.validate_datasets
 ```
 
-真实 Redis 故障恢复测试需要本机 `redis-server`；不在 PATH 时设置 `GLOBEX_REDIS_SERVER_BIN=/绝对路径/redis-server`，否则相关测试会 skip，不能报告为完整无跳过验收。
+Redis 故障恢复测试需 `redis-server`；不在 PATH 时设 `GLOBEX_REDIS_SERVER_BIN=/绝对路径/redis-server`，否则相关测试会跳过。
 
-按业务小类扩展的评测集包含选购 Agent、商品与知识检索、语音、Harness 及补充检索专项，历史套件仍可通过原路径运行。[各类数量、切分与评测命令](eval/BALANCED.md)。
+选购、商品/知识检索、语音及 Harness 的 [评测数量、切分与命令](eval/BALANCED.md)，历史套件保留原入口。
 
-修改上下文治理、工具合同、Skill/记忆注入、缓存或预算时，使用 [Makefile](Makefile) 中的 Harness 评测入口，冻结场景见 [suite.json](eval/harness/v1/suite.json)：
+修改上下文、工具合同、Skill/记忆注入、缓存或预算时，运行 [Makefile](Makefile) 中的 Harness 评测，冻结场景见 [suite.json](eval/harness/v1/suite.json)：
 
 ```bash
 # 安全契约 + 真实模型冒烟 + 源码一致性检查
@@ -331,10 +370,16 @@ make eval-harness HARNESS_RUN_DIR=eval/verification/NEW_HARNESS_SMOKE
 make eval-harness-release HARNESS_RUN_DIR=eval/verification/NEW_HARNESS_RELEASE
 ```
 
-两条命令均会调用外部模型，需可用凭据并产生调用费用。每次使用新输出目录，在生成的 `report.html` 中查看结果，保留原始失败和源码指纹。改造前后须在同模型、同网关、同数据集下对照；不能用单次冒烟或估算 token 下降宣称收益达标。更多档位及对照命令可用 `uv run python -m scripts.eval.harness --help` 查看。
+两条命令会调用外部模型并计费。每次用新目录，保留 `report.html`、失败及源码指纹；前后使用同模型、网关和数据集对照，冒烟或估算 token 下降不代表收益达标。更多命令：`uv run python -m scripts.eval.harness --help`。
+
+提交前运行 `make check-secrets`，依赖 Gitleaks 8.30.1 或兼容版本（macOS：`brew install gitleaks`），扫描源码、配置、日志和源码包，只报位置。独立仓库可 `pre-commit install`，课程大仓库不要覆盖已有钩子；CI 使用相同扫描。泄露凭据先撤销/轮换，再处理历史。
 
 | 现象 | 优先检查 |
 | --- | --- |
+| `COMMERCE_CONFIG_INVALID` 或中央/知识服务连不上 | 使用 `python3 scripts/dev.py check` 和 `start`；直接 uvicorn 必须自行注入公共服务地址及买家令牌 |
+| 找不到 `../../../../公共工程/...` | 当前源码依赖完整课程仓库布局，需同时检出 commerce-service 和 knowledge-service，不能只复制 Globex |
+| `No module named fastembed` | 在 Globex 执行 `uv sync --frozen --extra retrieval`；不带 extra 的 sync 会移除本机模型依赖 |
+| 中文路径触发 `UnicodeDecodeError` / `.pth` 错误 | 使用新启动入口；手动运行 Python 时在 macOS 设置 `LC_ALL=en_US.UTF-8 PYTHONUTF8=1` |
 | 缺少 `LLM_API_KEY` / 401 / 403 | 根目录 `.env`、环境变量覆盖、模型访问权限；不要输出完整密钥 |
 | 429 或等待很久 | 网关配额、并发上限、请求间隔、备用模型权限；检查实际降级事件 |
 | `/health` 200，但无商品或效果差 | 模型/embedding/reranker 日志和实际 `recall_strategy`；健康检查不验效果 |
@@ -346,11 +391,11 @@ make eval-harness-release HARNESS_RUN_DIR=eval/verification/NEW_HARNESS_RELEASE
 
 ## 策略提炼与失败数据回流
 
-工程提供一个离线学习入口：成功轨迹可以生成待审核策略；失败运行进入 `training_samples` 的诊断区。没有自动训练、自动改 Prompt 或自动发布。`LEARNING_CAPTURE_ENABLED=0` 默认关闭网页终态入队，开启后也只入队，需单独执行离线 worker。
+离线学习从成功轨迹提炼待审核策略，将失败记录为诊断，不自动训练、改 Prompt 或发布。`LEARNING_CAPTURE_ENABLED=0` 默认关闭终态入队；开启后仍需运行离线 worker。
 
-四类数据与网页运行日志共用 `DATA_DIR/ag_ui_runs.db`：`learning_jobs` 保存来源、租约和重试；`strategy_candidates` 保存条件、步骤、例外、证据及审核；`strategy_feedback` 区分被读取与人工核实的采纳；`training_samples` 区分失败诊断、SFT 修正样本与 RL 任务。策略正式发布仍走原有 `CapabilityRegistry`，不写买家偏好或个人 Skill。
+数据存于 `DATA_DIR/ag_ui_runs.db`：`learning_jobs` 记录来源、租约和重试；`strategy_candidates` 记录条件、步骤、例外、证据和审核；`strategy_feedback` 区分读取与实际采纳；`training_samples` 区分诊断、SFT 修正与 RL 任务。发布走 `CapabilityRegistry`，不写买家偏好或个人 Skill。
 
-例如买家改了预算，Agent 第二次查询才正确保留新预算。提炼器可以建议“以最新约束重建查询”，但不能记成“以后都用这次的预算”。候选要有适用与不适用场景的验证，人工审核绑定精确哈希，之后才允许发布。普通成功回答、待审批操作和证据不足的运行不会自动晋升。
+例如预算修改可提炼为“按最新约束重查”，不能固化为买家偏好。候选须验证适用/不适用场景，人工审核绑定精确哈希；成功回答、待审批操作或证据不足不自动晋升。
 
 在工程根目录执行（把 `data` 换成实际 `DATA_DIR`）：
 
@@ -365,23 +410,23 @@ uv run python -m scripts.learning --db data/ag_ui_runs.db ingest --manifest eval
 uv run python -m scripts.learning --db data/ag_ui_runs.db report --output eval/verification/NEW_LEARNING_REPORT
 ```
 
-`ingest` 同时识别旧 `execution.results` 和新版 Harness 的 `manifest.json + results.json`；未知格式明确报错。`holdout/release` 只进入诊断，不可用于提炼、SFT 或 RL。可选的合成证据输入与管理命令见 `python -m scripts.learning --help`，结构示例在 `eval/learning/v1.json`。
+`ingest` 支持旧 `execution.results` 与 Harness `manifest.json + results.json`，未知格式报错。`holdout/release` 只作诊断，不用于提炼、SFT 或 RL。合成证据示例：`eval/learning/v1.json`；管理命令：`python -m scripts.learning --help`。
 
-训练数据先由 `prepare-training` 验证人工提供的修正和冻结环境，再用 `review` 审核。没有正确答案时只保留 `diagnostic`，其 `target_output` 为空；`sft` 必须与指定 fixture 的预期输出一致；`rl_task` 保存模拟环境与预期结果，不启动采样和训练。这个精确检查不能替代人工核验 fixture 本身是否正确。审核通过后 `export` 可生成有版本的文件，后续撤回不会改写已导出的历史文件，需要重新导出并停用旧版本。
+`prepare-training` 校验人工修正与冻结环境，`review` 审核后 `export` 生成版本文件。无正确答案仅存 `diagnostic`，`target_output` 为空；`sft` 须匹配 fixture 预期；`rl_task` 仅保存模拟环境与结果，不采样训练。fixture 仍需人工核验；撤回不改历史导出，须重导并停用旧版。
 
-策略提炼的真实模型专项使用以下入口，整体 Harness 回归沿用上节命令：
+策略提炼模型专项（整体 Harness 回归见上节）：
 
 ```bash
 uv run python -m scripts.eval.run_learning --output eval/verification/NEW_STRATEGY_EVAL
 ```
 
-原专项使用 12 个合成场景、两组各重复 3 次，共 72 次。该批失败已被分析，保留在 `eval/learning/v1.json` 作为历史诊断，不能再作为新修改的独立留出证明。它验证检索参数与约束保留，不代表完整订单流程或生产收益。读取次数不是采用次数，单测通过也不是效果达标。
+原专项为 12 个合成场景 × 两组 × 三次，共 72 次，失败已分析，仅作历史诊断，不再是独立留出。它只验证检索参数和约束，不证明订单全流程或生产收益；读取次数不等于采纳次数。
 
 ### Skill 600 条分场景评测
 
-冻结数据位于 [skill-cases-v2.json](eval/learning/skill-cases-v2.json)，生成规则位于 [build_skill_cases.py](scripts/eval/build_skill_cases.py)。六类各 100 条：同义表达与跨语言、多轮需求修改、反例与不适用条件、策略冲突、安全与审批、版本撤回与恢复。每类 10 个场景家族，每家族 10 个有不同商品、报价条件或存储状态的变体；同一家族只进入开发或留出之一，总计 **开发 240 条、留出 360 条**。它们是 60 个家族的 600 条参数化用例，不是 600 个统计独立样本。
+[冻结数据](eval/learning/skill-cases-v2.json) 与 [生成规则](scripts/eval/build_skill_cases.py) 包含六类各 100 条：同义/跨语言、多轮修改、反例/不适用、策略冲突、安全/审批、撤回/恢复。每类 10 个家族、每家族 10 个商品/报价/状态变体，按家族隔离为 **开发 240 条、留出 360 条**；600 条参数化用例不是 600 个统计独立样本。
 
-其中 400 条使用真实模型及生产只读商品工具检查决策；200 条使用真实 SQLite 和生产接口检查审批、幂等、归属与版本。两类分开计分。模型候选组从隔离注册表读取 Skill 正文后作为参考输入；这测正文执行，不代表前端端到端或自然目录检索命中。支持以两个 Skill JSON 比较新旧版本，不传文件时使用每条用例的合成参考。
+400 条用真实模型和生产只读商品工具检查决策；200 条用 SQLite 和生产接口检查审批、幂等、归属与版本，分开计分。Skill 正文从隔离注册表读取，测试正文执行，不代表前端端到端或自然检索命中。可用两个 Skill JSON 对比版本，未传时采用用例的合成参考。
 
 ```bash
 # 校验600条输入、断言、工具参数、去重和家族隔离，生成可搜索全部用例的HTML
@@ -396,9 +441,9 @@ uv run python -m scripts.eval.run_skill_suite --mode model --profile dev --outpu
 uv run python -m scripts.eval.run_skill_suite --mode model --profile release --output eval/verification/NEW_SKILL_HOLDOUT
 ```
 
-完整留出包含 240 条模型用例 × 两组 × 三次，共 1,440 次模型场景运行，另有 120 条确定性流程。一次模型场景可能产生多次模型请求。`--profile all` 混合开发与留出，只用于诊断，不可混合宣称独立留出收益。报告逐类显示已执行、失败与未执行，保留 JSON、HTML、冻结数据和源码。
+完整留出为 240 条模型用例 × 两组 × 三次，即 1,440 次场景运行，另有 120 条确定性流程；每场景可能多次请求模型。`--profile all` 混合开发/留出，仅作诊断。报告按类列出执行、失败与未执行，保留 JSON、HTML、冻结数据和源码。
 
-**当前发布门槛尚未与真实评测报告强制绑定。** 此入口不自动审核、发布、训练或改生产开关；数据校验、工程测试和模型效果必须分别查看。缺失或异常调用的完整 usage 标为未知。生成集尚未完成独立人工标注审计，评分目前聚焦工具参数，不包含回答语义质量盲评。
+**发布门槛尚未与真实评测报告强制绑定**。此入口不自动审核、发布、训练或改生产开关；缺失/异常 usage 标未知。生成集未完成独立人工标注审计，目前评工具参数，不含回答语义盲评。
 
 ## 代码与接口导航
 
@@ -411,12 +456,12 @@ app/composition.py   依赖装配
 app/worker.py        Redis 意图消费者
 frontend/            React 页面、AG-UI 客户端与前端测试
 configs/models.yaml  当前模型迁移模板、窗口档位与计数默认配置
-knowledge/           品类知识及来源清单
+knowledge/           隔离 fixture 品类知识及来源清单
 data/catalog-v3.jsonl 当前多语言样例目录；v1/v2 保留为历史评测底座
-其它 data 内容       会话、订单、偏好等运行态数据
-scripts/             冒烟、评测、版本管理、身份 token 等 CLI
+其它 data 内容       会话、偏好等宿主运行数据；交易归公共 Commerce
+scripts/             统一启动、冒烟、评测、版本管理、身份 token 等 CLI
 tests/、eval/        后端回归、冻结用例与验收证据
-docker/              全栈 Compose 配置
+docker/              Globex Compose 部署，不含公共业务服务
 ```
 
 主要 API 分组：`/commerce/ag-ui/run`、`/commerce/ag-ui/runs/*`、`/commerce/ag-ui/sessions/*`；`/commerce/skills` 与 `/commerce/my-skills`；`/commerce/preferences` 与 `/commerce/favorites`；`/commerce/confirmations/*` 与 `/commerce/orders/*`；`/commerce/models`、`/commerce/model-connections*`、`/commerce/sessions/{id}/model` 与 `/commerce/context`；兼容入口 `/commerce/intents`、`/commerce/intents/async`、`/commerce/tasks/{id}` 和 WebSocket `/commerce/events`。以运行服务的 `/docs` 查看方法、参数和身份要求。
